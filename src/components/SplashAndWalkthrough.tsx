@@ -198,17 +198,20 @@ export function FirstRunWalkthrough({
   lang,
   onChangeLang,
   onClose,
+  previewMode = false,
 }: {
   lang: Lang;
   onChangeLang: (next: Lang) => void;
   onClose: () => void;
+  previewMode?: boolean;
 }) {
   const [stepIdx, setStepIdx] = useState(0);
   const current = WALKTHROUGH_STEPS[stepIdx];
 
   useEffect(() => {
+    if (previewMode) return;
     logEvent('walkthrough_step_viewed', { step_number: current.step }, lang);
-  }, [current.step, lang]);
+  }, [current.step, lang, previewMode]);
 
   const handleReadStep = () => {
     const text = `${current.title[lang]}. ${current.desc[lang]}`;
@@ -232,9 +235,9 @@ export function FirstRunWalkthrough({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#1E1B4B]/70 flex flex-col justify-end sm:justify-center items-center p-4"
-      role="dialog"
-      aria-modal="true"
+      className={`${previewMode ? 'absolute' : 'fixed'} inset-0 z-50 bg-[#1E1B4B]/70 flex flex-col justify-end sm:justify-center items-center p-4`}
+      role={previewMode ? undefined : 'dialog'}
+      aria-modal={previewMode ? undefined : true}
       aria-label={lang === 'hi' ? 'साथी गाइड' : 'Saathi quick guide'}
     >
       {/* Step Dots */}

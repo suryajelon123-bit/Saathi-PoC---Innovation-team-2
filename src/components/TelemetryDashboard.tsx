@@ -33,6 +33,7 @@ import {
   type TelemetryEvent,
 } from '../utils/telemetry';
 import { THEMES, type Lang } from '../data';
+import { ScreenSnapshotPreview } from './ScreenSnapshotPreview';
 
 interface ScreenMeta {
   id: string;
@@ -1329,25 +1330,11 @@ export function TelemetryDashboard({ onExit }: { onExit: () => void }) {
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          {/* Phone Wireframe + Thermal SVG Heatmap */}
+          {/* Actual Screen Preview + Thermal SVG Heatmap */}
           <div className="lg:col-span-5 flex flex-col items-center">
-            <div className="relative w-full max-w-[270px] aspect-[9/16] rounded-[28px] border-4 border-[#1E1B4B] bg-[#F8F7FC] overflow-hidden shadow-md">
-              {/* Structural Screen Zones */}
-              <div className="absolute inset-0 flex flex-col">
-                {activeScreenMeta.zones.map((z, idx) => (
-                  <div
-                    key={z.label}
-                    style={{ top: `${z.top}%`, height: `${z.height}%` }}
-                    className={`absolute left-0 right-0 px-2.5 py-1.5 border-b border-dashed border-[#CBD5E1] flex items-center justify-center text-center ${
-                      idx % 2 === 0 ? 'bg-white/60' : 'bg-[#EDE9FE]/30'
-                    }`}
-                  >
-                    <span className="text-[10px] font-bold text-[#64748B] select-none">
-                      {z.label}
-                    </span>
-                  </div>
-                ))}
-              </div>
+            <div className="relative w-[270px] h-[480px] rounded-[28px] border-4 border-[#1E1B4B] bg-[#F8F7FC] overflow-hidden shadow-md shrink-0">
+              {/* Actual Live Screen Snapshot */}
+              <ScreenSnapshotPreview screenId={selectedScreen} />
 
               {/* Real-Time SVG Thermal Overlay */}
               <svg
@@ -1408,10 +1395,10 @@ export function TelemetryDashboard({ onExit }: { onExit: () => void }) {
               ))}
 
               {heatmapData.totalTaps === 0 ? (
-                <div className="absolute inset-0 flex items-center justify-center bg-white/75 p-4 text-center">
-                  <p className="text-xs font-bold text-[#5B5775]">
-                    No taps recorded on "{activeScreenMeta.label}" yet. Open a user link and tap around to watch live hotspots appear.
-                  </p>
+                <div className="absolute bottom-14 left-3 right-3 flex justify-center pointer-events-none">
+                  <span className="px-2.5 py-1 rounded-full bg-[#1E1B4B]/80 text-white text-[10px] font-bold shadow-sm">
+                    0 taps recorded on {activeScreenMeta.label} yet
+                  </span>
                 </div>
               ) : null}
             </div>

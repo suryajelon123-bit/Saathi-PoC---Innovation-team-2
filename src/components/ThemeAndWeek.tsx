@@ -565,6 +565,7 @@ interface WeekCardViewProps {
   onBack: () => void;
   onCompleteWeek: () => void;
   onOpenAskSaathi: () => void;
+  previewMode?: boolean;
 }
 
 export function WeekCardView({
@@ -577,6 +578,7 @@ export function WeekCardView({
   onBack,
   onCompleteWeek,
   onOpenAskSaathi,
+  previewMode = false,
 }: WeekCardViewProps) {
   const [storiesOpen, setStoriesOpen] = useState(false);
   const microSteps = getWeekMicroSteps(theme, week);
@@ -731,7 +733,7 @@ export function WeekCardView({
       <button
         type="button"
         onClick={onOpenAskSaathi}
-        className="fixed right-4 bottom-18 z-30 min-h-[48px] px-4 rounded-2xl bg-[#7C3AED] hover:bg-[#6D28D9] text-white font-bold text-sm shadow-lg inline-flex items-center gap-2 transition-transform active:scale-95"
+        className={`${previewMode ? 'absolute' : 'fixed'} right-4 bottom-18 z-30 min-h-[48px] px-4 rounded-2xl bg-[#7C3AED] hover:bg-[#6D28D9] text-white font-bold text-sm shadow-lg inline-flex items-center gap-2 transition-transform active:scale-95`}
       >
         <Bot className="w-5 h-5" />
         <span>{lang === 'hi' ? 'साथी से पूछें' : 'Ask Saathi'}</span>
@@ -748,6 +750,7 @@ interface WinModalProps {
   lineIndex: number;
   onNext: () => void;
   onClose: () => void;
+  previewMode?: boolean;
 }
 
 const CONFETTI_PIECES = [
@@ -773,6 +776,7 @@ export function WinModal({
   lineIndex,
   onNext,
   onClose,
+  previewMode = false,
 }: WinModalProps) {
   const [highFived, setHighFived] = useState(false);
   const isThemeFinished = weekNumber === 4;
@@ -788,11 +792,11 @@ export function WinModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#1E1B4B]/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-hidden"
-      role="dialog"
-      aria-modal="true"
+      className={`${previewMode ? 'absolute' : 'fixed'} inset-0 z-50 bg-[#1E1B4B]/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-hidden`}
+      role={previewMode ? undefined : 'dialog'}
+      aria-modal={previewMode ? undefined : true}
     >
-      <div className="pointer-events-none fixed inset-x-0 top-10 max-w-md mx-auto h-72 overflow-hidden">
+      <div className={`pointer-events-none ${previewMode ? 'absolute' : 'fixed'} inset-x-0 top-10 max-w-md mx-auto h-72 overflow-hidden`}>
         {CONFETTI_PIECES.map((c, i) => (
           <span
             key={i}

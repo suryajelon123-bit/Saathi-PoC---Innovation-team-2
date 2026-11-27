@@ -17,8 +17,6 @@ import { AskSaathiSheet } from './components/AskSaathiSheet';
 import { TelemetryDashboard } from './components/TelemetryDashboard';
 import { flushOfflineTelemetry, logEvent, setTelemetryInstanceId } from './utils/telemetry';
 import { stepStorageKey } from './utils/gamification';
-import { onAuthStateChanged } from 'firebase/auth';
-import { auth, checkIsTeamAdmin } from './firebase';
 import {
   dismissNoVoiceHint,
   pauseOrResumeSpeaking,
@@ -97,11 +95,18 @@ function writeStorage(key: string, value: unknown): void {
 }
 
 export default function App() {
-  // Hidden /#dashboard telemetry route
+  // Hidden /#dashboard telemetry route & shared link detection
   const [isDashboardRoute, setIsDashboardRoute] = useState<boolean>(
     () => typeof window !== 'undefined' && window.location.hash === '#dashboard'
   );
-  const [isTeamAdmin, setIsTeamAdmin] = useState<boolean>(false);
+  const [isSharedLinkMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return Boolean(new URLSearchParams(window.location.search).get('s')?.trim());
+    } catch {
+      return false;
+    }
+  });
 
   useEffect(() => {
     const onHashChange = () => {
@@ -109,23 +114,6 @@ export default function App() {
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    const unsub = onAuthStateChanged(auth, (user) => {
-      if (!user) {
-        if (active) setIsTeamAdmin(false);
-        return;
-      }
-      void checkIsTeamAdmin(user).then((ok) => {
-        if (active) setIsTeamAdmin(ok);
-      });
-    });
-    return () => {
-      active = false;
-      unsub();
-    };
   }, []);
 
   // Core persisted app state (English first, switchable anytime)
@@ -611,7 +599,7 @@ export default function App() {
             onSegmentChange={setWinsInitialSegment}
             onClapPost={handleClapPost}
             onOpenDashboard={
-              isTeamAdmin
+              !isSharedLinkMode
                 ? () => {
                     window.location.hash = '#dashboard';
                     setIsDashboardRoute(true);

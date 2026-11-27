@@ -16,6 +16,7 @@ interface WinsTabProps {
   unlockedBadges: string[];
   feedPosts: FeedPost[];
   initialSegment?: 'leaderboard' | 'feed';
+  previewMode?: boolean;
   onSegmentChange?: (seg: 'leaderboard' | 'feed') => void;
   onClapPost: (postId: string) => void;
   onOpenDashboard?: () => void;
@@ -34,6 +35,7 @@ export function WinsTab({
   unlockedBadges,
   feedPosts,
   initialSegment = 'leaderboard',
+  previewMode = false,
   onSegmentChange,
   onClapPost,
   onOpenDashboard,
@@ -51,13 +53,14 @@ export function WinsTab({
   }, [initialSegment]);
 
   useEffect(() => {
+    if (previewMode) return;
     if (segment === 'leaderboard') {
       logEvent('leaderboard_viewed', { scope }, lang);
     }
-  }, [segment, scope, lang]);
+  }, [segment, scope, lang, previewMode]);
 
   useEffect(() => {
-    if (segment !== 'feed') return;
+    if (previewMode || segment !== 'feed') return;
     feedEnterTimeRef.current = Date.now();
     maxScrollDepthRef.current = 0;
 
@@ -80,7 +83,7 @@ export function WinsTab({
         logEvent('feed_time_spent', { duration_sec: spentSec }, lang);
       }
     };
-  }, [segment, lang]);
+  }, [segment, lang, previewMode]);
 
   const sampleRows = LEADERBOARD_SAMPLE[scope];
   const combined = [
@@ -138,9 +141,9 @@ export function WinsTab({
               <button
                 type="button"
                 onClick={onOpenDashboard}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F3EEFF] hover:bg-[#EDE9FE] text-[11px] font-bold text-[#6D28D9]"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F3EEFF] hover:bg-[#EDE9FE] border border-[#DDD6FE] text-[11px] font-extrabold text-[#6D28D9]"
               >
-                <BarChart3 className="w-3 h-3" />
+                <BarChart3 className="w-3.5 h-3.5" />
                 <span>{lang === 'hi' ? 'टीम डैशबोर्ड' : 'Team Telemetry'}</span>
               </button>
             ) : null}

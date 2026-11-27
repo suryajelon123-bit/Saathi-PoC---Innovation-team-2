@@ -9,6 +9,7 @@ interface AskSaathiSheetProps {
   weekAction?: string;
   lang: Lang;
   onClose: () => void;
+  previewMode?: boolean;
 }
 
 interface SpeechRecLike {
@@ -22,7 +23,13 @@ interface SpeechRecLike {
   onend: (() => void) | null;
 }
 
-export function AskSaathiSheet({ theme, weekAction, lang, onClose }: AskSaathiSheetProps) {
+export function AskSaathiSheet({
+  theme,
+  weekAction,
+  lang,
+  onClose,
+  previewMode = false,
+}: AskSaathiSheetProps) {
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -126,9 +133,9 @@ export function AskSaathiSheet({ theme, weekAction, lang, onClose }: AskSaathiSh
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#1E1B4B]/55 backdrop-blur-xs flex items-end justify-center"
-      role="dialog"
-      aria-modal="true"
+      className={`${previewMode ? 'absolute' : 'fixed'} inset-0 z-50 bg-[#1E1B4B]/55 backdrop-blur-xs flex items-end justify-center`}
+      role={previewMode ? undefined : 'dialog'}
+      aria-modal={previewMode ? undefined : true}
       onClick={onClose}
     >
       <div
