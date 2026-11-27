@@ -64,6 +64,10 @@ function sanitizeInstanceId(raw: string | null | undefined): string | null {
 export function setTelemetryInstanceId(raw: string | null | undefined): string {
   const safe = sanitizeInstanceId(raw) || 'default';
   try {
+    const prev = sessionStorage.getItem(INSTANCE_KEY);
+    if (prev && prev !== safe) {
+      sessionStorage.removeItem(SESSION_KEY);
+    }
     sessionStorage.setItem(INSTANCE_KEY, safe);
   } catch {
     // ignore storage errors
@@ -72,6 +76,21 @@ export function setTelemetryInstanceId(raw: string | null | undefined): string {
 }
 
 export function getTelemetryInstanceId(): string {
+  if (typeof window !== 'undefined') {
+    try {
+      const fromUrl = sanitizeInstanceId(new URLSearchParams(window.location.search).get('s'));
+      if (fromUrl) {
+        try {
+          sessionStorage.setItem(INSTANCE_KEY, fromUrl);
+        } catch {
+          // ignore
+        }
+        return fromUrl;
+      }
+    } catch {
+      // ignore
+    }
+  }
   try {
     const fromSession = sanitizeInstanceId(sessionStorage.getItem(INSTANCE_KEY));
     if (fromSession) return fromSession;
@@ -416,6 +435,88 @@ export function subscribeCloudTelemetry(
         };
       });
       onEvents(mapped.reverse());
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped.message : String(wrapped));
+      }
+    }
+  );
+}
+
+function mapTelemetrySnapshotDocs(
+  docs: { id: string; data: () => unknown }[]
+): TelemetryEvent[] {
+  return docs.map((docSnap) => {
+    const d = docSnap.data() as Record<string, unknown>;
+    const reconstructedParams: Record<string, string | number | boolean | undefined> = {};
+    if (d.initialLanguage !== undefined)
+      reconstructedParams.initial_language = String(d.initialLanguage);
+    if (d.fromLang !== undefined) reconstructedParams.from = String(d.fromLang);
+    if (d.toLang !== undefined) reconstructedParams.to = String(d.toLang);
+    if (d.themeId !== undefined) reconstructedParams.theme_id = String(d.themeId);
+    if (d.week !== undefined) reconstructedParams.week = Number(d.week);
+    if (d.stepNumber !== undefined) reconstructedParams.step_number = Number(d.stepNumber);
+    if (d.scope !== undefined) reconstructedParams.scope = String(d.scope);
+    if (d.screen !== undefined) reconstructedParams.screen = String(d.screen);
+    if (d.elementId !== undefined) reconstructedParams.element_id = String(d.elementId);
+    if (d.xPct !== undefined) reconstructedParams.x_pct = Number(d.xPct);
+    if (d.yPct !== undefined) reconstructedParams.y_pct = Number(d.yPct);
+    if (d.source !== undefined) reconstructedParams.source = String(d.source);
+    if (d.mode !== undefined) reconstructedParams.mode = String(d.mode);
+    if (d.textLength !== undefined) reconstructedParams.length = Number(d.textLength);
+    if (d.channel !== undefined) reconstructedParams.channel = String(d.channel);
+    if (d.timeToFirstTapMs !== undefined)
+      reconstructedParams.time_to_first_tap_ms = Number(d.timeToFirstTapMs);
+    if (d.durationSec !== undefined) reconstructedParams.duration_sec = Number(d.durationSec);
+    if (d.depthPct !== undefined) reconstructedParams.depth_pct = Number(d.depthPct);
+    if (d.badgeId !== undefined) reconstructedParams.badge_id = String(d.badgeId);
+    if (d.earned !== undefined) reconstructedParams.earned = Boolean(d.earned);
+    if (d.repeat !== undefined) reconstructedParams.repeat = Boolean(d.repeat);
+    if (d.xpAwarded !== undefined) reconstructedParams.xp_awarded = Number(d.xpAwarded);
+
+    let timestamp = new Date().toISOString();
+    if (typeof d.clientTimestamp === 'string') {
+      timestamp = d.clientTimestamp;
+    } else if (
+      d.createdAt &&
+      typeof (d.createdAt as { toDate?: () => Date }).toDate === 'function'
+    ) {
+      timestamp = (d.createdAt as { toDate: () => Date }).toDate().toISOString();
+    }
+
+    return {
+      id: docSnap.id,
+      event: typeof d.event === 'string' ? d.event : 'unknown',
+      params: reconstructedParams,
+      prototype_data: true,
+      session_id: typeof d.sessionId === 'string' ? d.sessionId : 'cloud',
+      instance_id: typeof d.instanceId === 'string' ? d.instanceId : 'default',
+      language: d.language === 'en' ? 'en' : 'hi',
+      persona: d.persona === 'hm' ? 'hm' : 'teacher',
+      timestamp,
+      source: 'cloud',
+    };
+  });
+}
+
+export function subscribeInstanceTelemetry(
+  instanceId: string,
+  onEvents: (events: TelemetryEvent[]) => void,
+  onError: (message: string) => void
+): () => void {
+  const path = 'telemetry_events';
+  const q = query(collection(db, path), where('instanceId', '==', instanceId), limit(500));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const mapped = mapTelemetrySnapshotDocs(snapshot.docs).sort((a, b) =>
+        a.timestamp.localeCompare(b.timestamp)
+      );
+      onEvents(mapped);
     },
     (error) => {
       try {

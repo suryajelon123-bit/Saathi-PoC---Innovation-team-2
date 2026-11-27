@@ -1,5 +1,16 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { HelpCircle, Home, Mic, Trophy, Languages, Pause, Play, Square, X } from 'lucide-react';
+import {
+  BarChart3,
+  HelpCircle,
+  Home,
+  Mic,
+  Trophy,
+  Languages,
+  Pause,
+  Play,
+  Square,
+  X,
+} from 'lucide-react';
 import {
   COMMUNITY_FEED_SAMPLE,
   THEMES,
@@ -511,6 +522,21 @@ export default function App() {
         </button>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {!isSharedLinkMode ? (
+            <button
+              type="button"
+              onClick={() => {
+                window.location.hash = '#dashboard';
+                setIsDashboardRoute(true);
+              }}
+              aria-label={lang === 'hi' ? 'टीम टेलीमेट्री डैशबोर्ड' : 'Open Team Telemetry Dashboard'}
+              className="min-h-[38px] px-2.5 rounded-full bg-[#F3EEFF] hover:bg-[#EDE9FE] border border-[#C4B5FD] text-[#6D28D9] text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0 transition-colors"
+            >
+              <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+              <span>{lang === 'hi' ? 'डेटा' : 'Telemetry'}</span>
+            </button>
+          ) : null}
+
           <button
             type="button"
             data-track-id="header_guide_btn"

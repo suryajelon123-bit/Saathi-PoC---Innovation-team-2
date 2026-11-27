@@ -28,6 +28,7 @@ import {
   getPendingTelemetryCount,
   resetCloudTelemetry,
   subscribeCloudTelemetry,
+  subscribeInstanceTelemetry,
   subscribeSessionInstances,
   type SessionInstance,
   type TelemetryEvent,
@@ -151,11 +152,12 @@ function safeDateMs(iso: string): number {
 }
 
 function getUserShareUrl(instanceId: string, defaultLang: Lang): string {
-  const origin =
-    typeof window !== 'undefined' && window.location.origin
-      ? window.location.origin
-      : 'https://saathi.app';
-  return `${origin}/?s=${encodeURIComponent(instanceId)}&l=${defaultLang}`;
+  if (typeof window === 'undefined') {
+    return `https://saathi.app/?s=${encodeURIComponent(instanceId)}&l=${defaultLang}`;
+  }
+  const origin = window.location.origin || 'https://saathi.app';
+  const pathname = window.location.pathname || '/';
+  return `${origin}${pathname}?s=${encodeURIComponent(instanceId)}&l=${defaultLang}`;
 }
 
 export function TelemetryDashboard({ onExit }: { onExit: () => void }) {
@@ -165,6 +167,7 @@ export function TelemetryDashboard({ onExit }: { onExit: () => void }) {
   const [authLoading, setAuthLoading] = useState<boolean>(false);
 
   const [cloudEvents, setCloudEvents] = useState<TelemetryEvent[]>([]);
+  const [instanceEvents, setInstanceEvents] = useState<TelemetryEvent[] | null>(null);
   const [instances, setInstances] = useState<SessionInstance[]>([]);
   const [cloudError, setCloudError] = useState<string | null>(null);
   const [pendingCount, setPendingCount] = useState<number>(() => getPendingTelemetryCount());
@@ -244,6 +247,23 @@ export function TelemetryDashboard({ onExit }: { onExit: () => void }) {
     };
   }, [authReady, user, isAdmin]);
 
+  // Dedicated real-time query for the selected created session instance
+  useEffect(() => {
+    if (!authReady || !user || !isAdmin || instanceFilter === 'all') {
+      setInstanceEvents(null);
+      return;
+    }
+    const unsub = subscribeInstanceTelemetry(
+      instanceFilter,
+      (rows) => {
+        setInstanceEvents(rows);
+        setNowMs(Date.now());
+      },
+      (errMsg) => setCloudError(errMsg)
+    );
+    return () => unsub();
+  }, [authReady, user, isAdmin, instanceFilter]);
+
   const handleSignIn = async () => {
     setAuthLoading(true);
     setCloudError(null);
@@ -259,15 +279,17 @@ export function TelemetryDashboard({ onExit }: { onExit: () => void }) {
   const handleSignOut = async () => {
     await signOut(auth);
     setCloudEvents([]);
+    setInstanceEvents(null);
     setInstances([]);
     setIsAdmin(false);
   };
 
-  // Filtered events by active Session Instance
+  // Filtered events by active Session Instance (uses dedicated live instance stream when selected)
   const events = useMemo(() => {
     if (instanceFilter === 'all') return cloudEvents;
+    if (instanceEvents !== null) return instanceEvents;
     return cloudEvents.filter((ev) => (ev.instance_id || 'default') === instanceFilter);
-  }, [cloudEvents, instanceFilter]);
+  }, [cloudEvents, instanceEvents, instanceFilter]);
 
   // Per-instance quick rollup (across all live cloud events)
   const instanceRollup = useMemo(() => {
