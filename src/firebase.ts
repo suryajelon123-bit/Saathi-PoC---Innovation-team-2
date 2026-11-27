@@ -1,6 +1,6 @@
 import { getApp, getApps, initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import { getAuth, GoogleAuthProvider, type User } from 'firebase/auth';
+import { doc, getDoc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
 export const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
@@ -12,6 +12,20 @@ export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export const hasMeasurementId = Boolean(firebaseConfig.measurementId);
+
+const TEAM_ADMIN_EMAILS = ['suryajelon@gmail.com', 'suryaaru918@gmail.com'];
+
+export async function checkIsTeamAdmin(user: User | null): Promise<boolean> {
+  if (!user || !user.emailVerified) return false;
+  const email = user.email?.toLowerCase();
+  if (email && TEAM_ADMIN_EMAILS.includes(email)) return true;
+  try {
+    const snap = await getDoc(doc(db, 'admins', user.uid));
+    return snap.exists();
+  } catch {
+    return false;
+  }
+}
 
 // Validate Firestore connection on startup
 async function testConnection(): Promise<void> {

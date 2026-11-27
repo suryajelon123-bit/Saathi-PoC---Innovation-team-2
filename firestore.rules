@@ -17,6 +17,10 @@ service cloud.firestore {
       return request.resource.data;
     }
 
+    function existing() {
+      return resource.data;
+    }
+
     function isSignedIn() {
       return request.auth != null;
     }
@@ -48,6 +52,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'event',
           'sessionId',
+          'instanceId',
           'language',
           'persona',
           'prototypeData',
@@ -64,6 +69,9 @@ service cloud.firestore {
           'isBadge',
           'channel',
           'screen',
+          'elementId',
+          'xPct',
+          'yPct',
           'source',
           'mode',
           'textLength',
@@ -82,6 +90,7 @@ service cloud.firestore {
         && data.sessionId.size() >= 4
         && data.sessionId.size() <= 64
         && data.sessionId.matches('^[a-zA-Z0-9_\\-]+$')
+        && (!('instanceId' in data) || (data.instanceId is string && data.instanceId.size() >= 2 && data.instanceId.size() <= 64 && data.instanceId.matches('^[a-zA-Z0-9_\\-]+$')))
         && data.language is string
         && data.language in ['hi', 'en']
         && data.persona is string
@@ -102,6 +111,9 @@ service cloud.firestore {
         && (!('isBadge' in data) || data.isBadge is bool)
         && (!('channel' in data) || (data.channel is string && data.channel.size() >= 1 && data.channel.size() <= 32))
         && (!('screen' in data) || (data.screen is string && data.screen.size() >= 1 && data.screen.size() <= 48))
+        && (!('elementId' in data) || (data.elementId is string && data.elementId.size() >= 1 && data.elementId.size() <= 80))
+        && (!('xPct' in data) || (data.xPct is int && data.xPct >= 0 && data.xPct <= 100))
+        && (!('yPct' in data) || (data.yPct is int && data.yPct >= 0 && data.yPct <= 100))
         && (!('source' in data) || (data.source is string && data.source.size() >= 1 && data.source.size() <= 48))
         && (!('mode' in data) || (data.mode is string && data.mode.size() >= 1 && data.mode.size() <= 32))
         && (!('textLength' in data) || (data.textLength is int && data.textLength >= 0 && data.textLength <= 5000))
@@ -111,6 +123,37 @@ service cloud.firestore {
         && (!('badgeId' in data) || (data.badgeId is string && data.badgeId.size() >= 1 && data.badgeId.size() <= 64))
         && (!('earned' in data) || data.earned is bool)
         && (!('xpAwarded' in data) || (data.xpAwarded is int && data.xpAwarded >= 0 && data.xpAwarded <= 500));
+    }
+
+    // Strict schema validation for admin-managed shareable session instances
+    function isValidSessionInstance(data) {
+      return data.keys().hasAll([
+          'name',
+          'defaultLang',
+          'active',
+          'createdByUid',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'name',
+          'defaultLang',
+          'notes',
+          'active',
+          'createdByUid',
+          'createdAt'
+        ])
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 80
+        && data.defaultLang is string
+        && data.defaultLang in ['en', 'hi']
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 200))
+        && data.active is bool
+        && data.createdByUid is string
+        && data.createdByUid.size() >= 4
+        && data.createdByUid.size() <= 128
+        && data.createdByUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp;
     }
 
     // Boot connection probe used by getDocFromServer(doc(db, 'test', 'connection'))
@@ -125,12 +168,31 @@ service cloud.firestore {
       allow list, write: if false;
     }
 
-    // Append-only non-PII analytics events
+    // Non-PII analytics events (writeable by sessions, readable & resettable strictly by verified team admins)
     match /telemetry_events/{eventId} {
       allow create: if isValidId(eventId) && isValidTelemetryEvent(incoming());
       allow get: if isValidId(eventId) && isTeamAdmin();
       allow list: if isVerifiedTeamEmail();
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isValidId(eventId) && isTeamAdmin();
+    }
+
+    // Admin-only shareable pilot session instances (users never read or write this collection)
+    match /session_instances/{instanceId} {
+      allow get: if isValidId(instanceId) && isTeamAdmin();
+      allow list: if isVerifiedTeamEmail();
+      allow create: if isValidId(instanceId)
+        && isTeamAdmin()
+        && isValidSessionInstance(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(instanceId)
+        && isTeamAdmin()
+        && isValidSessionInstance(incoming())
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'defaultLang', 'notes', 'active']);
+      allow delete: if isValidId(instanceId) && isTeamAdmin();
     }
   }
 }

@@ -16,6 +16,7 @@ interface WinsTabProps {
   unlockedBadges: string[];
   feedPosts: FeedPost[];
   initialSegment?: 'leaderboard' | 'feed';
+  onSegmentChange?: (seg: 'leaderboard' | 'feed') => void;
   onClapPost: (postId: string) => void;
   onOpenDashboard?: () => void;
 }
@@ -33,6 +34,7 @@ export function WinsTab({
   unlockedBadges,
   feedPosts,
   initialSegment = 'leaderboard',
+  onSegmentChange,
   onClapPost,
   onOpenDashboard,
 }: WinsTabProps) {
@@ -151,7 +153,11 @@ export function WinsTab({
       <div className="grid grid-cols-2 gap-1.5 p-1 bg-[#EDE9FE] rounded-2xl mb-4">
         <button
           type="button"
-          onClick={() => setSegment('leaderboard')}
+          data-track-id="wins_tab_leaderboard"
+          onClick={() => {
+            setSegment('leaderboard');
+            onSegmentChange?.('leaderboard');
+          }}
           className={`min-h-[48px] rounded-xl text-sm font-bold transition-colors ${
             segment === 'leaderboard'
               ? 'bg-white text-[#6D28D9] shadow-xs'
@@ -162,7 +168,11 @@ export function WinsTab({
         </button>
         <button
           type="button"
-          onClick={() => setSegment('feed')}
+          data-track-id="wins_tab_stories"
+          onClick={() => {
+            setSegment('feed');
+            onSegmentChange?.('feed');
+          }}
           className={`min-h-[48px] rounded-xl text-sm font-bold transition-colors ${
             segment === 'feed'
               ? 'bg-white text-[#6D28D9] shadow-xs'

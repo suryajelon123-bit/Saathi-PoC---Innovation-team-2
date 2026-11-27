@@ -1,15 +1,20 @@
 import type { BilingualText, Lang, Persona, ThemeItem, WeekPlan } from '../data';
 import {
-  doc,
   collection,
+  deleteDoc,
+  doc,
+  getDocs,
   limit,
   onSnapshot,
   orderBy,
   query,
   serverTimestamp,
   setDoc,
+  where,
+  writeBatch,
 } from 'firebase/firestore';
 import {
+  auth,
   db,
   handleFirestoreError,
   OperationType,
@@ -19,6 +24,7 @@ import { logAppEvent } from './analytics';
 const QUEUE_KEY = 'saathi_telemetry_queue';
 const PENDING_QUEUE_KEY = 'saathi_telemetry_pending';
 const SESSION_KEY = 'saathi_session_id';
+const INSTANCE_KEY = 'saathi_instance_id';
 
 export interface TelemetryEvent {
   id: string;
@@ -26,16 +32,53 @@ export interface TelemetryEvent {
   params: Record<string, string | number | boolean | undefined>;
   prototype_data: true;
   session_id: string;
+  instance_id: string;
   language: Lang;
   persona: Persona;
   timestamp: string;
   source?: 'local' | 'cloud';
 }
 
+export interface SessionInstance {
+  id: string;
+  name: string;
+  defaultLang: Lang;
+  notes?: string;
+  active: boolean;
+  createdByUid: string;
+  createdAt: string;
+}
+
 let activePersona: Persona = 'teacher';
 
 export function setTelemetryPersona(persona: Persona): void {
   activePersona = persona;
+}
+
+function sanitizeInstanceId(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+  return cleaned.length >= 2 ? cleaned : null;
+}
+
+export function setTelemetryInstanceId(raw: string | null | undefined): string {
+  const safe = sanitizeInstanceId(raw) || 'default';
+  try {
+    sessionStorage.setItem(INSTANCE_KEY, safe);
+  } catch {
+    // ignore storage errors
+  }
+  return safe;
+}
+
+export function getTelemetryInstanceId(): string {
+  try {
+    const fromSession = sanitizeInstanceId(sessionStorage.getItem(INSTANCE_KEY));
+    if (fromSession) return fromSession;
+  } catch {
+    // ignore
+  }
+  return 'default';
 }
 
 function getSessionId(): string {
@@ -64,6 +107,7 @@ export function getTelemetryQueue(): TelemetryEvent[] {
 export function clearTelemetryQueue(): void {
   try {
     localStorage.removeItem(QUEUE_KEY);
+    localStorage.removeItem(PENDING_QUEUE_KEY);
   } catch {
     // ignore
   }
@@ -100,6 +144,7 @@ function buildFirestoreTelemetryPayload(entry: TelemetryEvent): Record<string, u
   const payload: Record<string, unknown> = {
     event: sanitizeEventName(entry.event),
     sessionId: sanitizeSessionId(entry.session_id),
+    instanceId: sanitizeInstanceId(entry.instance_id) || 'default',
     language: entry.language === 'en' ? 'en' : 'hi',
     persona: entry.persona === 'hm' ? 'hm' : 'teacher',
     prototypeData: true,
@@ -107,7 +152,8 @@ function buildFirestoreTelemetryPayload(entry: TelemetryEvent): Record<string, u
     createdAt: serverTimestamp(),
   };
 
-  const initialLang = p.initial_language === 'hi' || p.initial_language === 'en' ? p.initial_language : undefined;
+  const initialLang =
+    p.initial_language === 'hi' || p.initial_language === 'en' ? p.initial_language : undefined;
   if (initialLang) payload.initialLanguage = initialLang;
 
   const fromLang = p.from === 'hi' || p.from === 'en' ? p.from : undefined;
@@ -136,6 +182,15 @@ function buildFirestoreTelemetryPayload(entry: TelemetryEvent): Record<string, u
 
   const screen = clampString(p.screen, 48);
   if (screen) payload.screen = screen;
+
+  const elementId = clampString(p.element_id, 80);
+  if (elementId) payload.elementId = elementId;
+
+  const xPct = clampInt(p.x_pct, 0, 100);
+  if (xPct !== undefined) payload.xPct = xPct;
+
+  const yPct = clampInt(p.y_pct, 0, 100);
+  if (yPct !== undefined) payload.yPct = yPct;
 
   const source = clampString(p.source, 48);
   if (source) payload.source = source;
@@ -259,24 +314,18 @@ export function logEvent(
   personaOverride?: Persona
 ): void {
   const safeId = `ev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  const instanceId = getTelemetryInstanceId();
   const entry: TelemetryEvent = {
     id: safeId,
     event: sanitizeEventName(eventName),
     params,
     prototype_data: true,
     session_id: getSessionId(),
+    instance_id: instanceId,
     language,
     persona: personaOverride ?? activePersona,
     timestamp: new Date().toISOString(),
   };
-
-  console.info('[Saathi Analytics]', entry.event, {
-    ...entry.params,
-    prototype_data: entry.prototype_data,
-    session_id: entry.session_id,
-    language: entry.language,
-    persona: entry.persona,
-  });
 
   try {
     const queue = getTelemetryQueue();
@@ -292,6 +341,7 @@ export function logEvent(
     ...entry.params,
     prototype_data: entry.prototype_data,
     session_id: entry.session_id,
+    instance_id: entry.instance_id,
     language: entry.language,
     persona: entry.persona,
   });
@@ -309,7 +359,7 @@ export function subscribeCloudTelemetry(
   onError: (message: string) => void
 ): () => void {
   const path = 'telemetry_events';
-  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(250));
+  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(500));
 
   return onSnapshot(
     q,
@@ -326,6 +376,9 @@ export function subscribeCloudTelemetry(
         if (d.stepNumber !== undefined) reconstructedParams.step_number = Number(d.stepNumber);
         if (d.scope !== undefined) reconstructedParams.scope = String(d.scope);
         if (d.screen !== undefined) reconstructedParams.screen = String(d.screen);
+        if (d.elementId !== undefined) reconstructedParams.element_id = String(d.elementId);
+        if (d.xPct !== undefined) reconstructedParams.x_pct = Number(d.xPct);
+        if (d.yPct !== undefined) reconstructedParams.y_pct = Number(d.yPct);
         if (d.source !== undefined) reconstructedParams.source = String(d.source);
         if (d.mode !== undefined) reconstructedParams.mode = String(d.mode);
         if (d.textLength !== undefined) reconstructedParams.length = Number(d.textLength);
@@ -339,18 +392,26 @@ export function subscribeCloudTelemetry(
         if (d.repeat !== undefined) reconstructedParams.repeat = Boolean(d.repeat);
         if (d.xpAwarded !== undefined) reconstructedParams.xp_awarded = Number(d.xpAwarded);
 
+        let timestamp = new Date().toISOString();
+        if (typeof d.clientTimestamp === 'string') {
+          timestamp = d.clientTimestamp;
+        } else if (
+          d.createdAt &&
+          typeof (d.createdAt as { toDate?: () => Date }).toDate === 'function'
+        ) {
+          timestamp = (d.createdAt as { toDate: () => Date }).toDate().toISOString();
+        }
+
         return {
           id: docSnap.id,
           event: typeof d.event === 'string' ? d.event : 'unknown',
           params: reconstructedParams,
           prototype_data: true,
           session_id: typeof d.sessionId === 'string' ? d.sessionId : 'cloud',
+          instance_id: typeof d.instanceId === 'string' ? d.instanceId : 'default',
           language: d.language === 'en' ? 'en' : 'hi',
           persona: d.persona === 'hm' ? 'hm' : 'teacher',
-          timestamp:
-            typeof d.clientTimestamp === 'string'
-              ? d.clientTimestamp
-              : new Date().toISOString(),
+          timestamp,
           source: 'cloud',
         };
       });
@@ -364,6 +425,140 @@ export function subscribeCloudTelemetry(
       }
     }
   );
+}
+
+export function subscribeSessionInstances(
+  onInstances: (instances: SessionInstance[]) => void,
+  onError: (message: string) => void
+): () => void {
+  const path = 'session_instances';
+  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(100));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const rows: SessionInstance[] = snapshot.docs.map((docSnap) => {
+        const d = docSnap.data() as Record<string, unknown>;
+        let createdAt = new Date().toISOString();
+        if (
+          d.createdAt &&
+          typeof (d.createdAt as { toDate?: () => Date }).toDate === 'function'
+        ) {
+          createdAt = (d.createdAt as { toDate: () => Date }).toDate().toISOString();
+        }
+        return {
+          id: docSnap.id,
+          name: typeof d.name === 'string' ? d.name : docSnap.id,
+          defaultLang: d.defaultLang === 'hi' ? 'hi' : 'en',
+          notes: typeof d.notes === 'string' ? d.notes : undefined,
+          active: d.active !== false,
+          createdByUid: typeof d.createdByUid === 'string' ? d.createdByUid : '',
+          createdAt,
+        };
+      });
+      onInstances(rows);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped.message : String(wrapped));
+      }
+    }
+  );
+}
+
+export async function createSessionInstance(input: {
+  name: string;
+  defaultLang: Lang;
+  notes?: string;
+}): Promise<SessionInstance> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) {
+    throw new Error('Admin sign-in is required to create a session instance.');
+  }
+  const cleanName = input.name.trim().slice(0, 80);
+  if (!cleanName) {
+    throw new Error('Instance name cannot be empty.');
+  }
+  const slug = cleanName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 24);
+  const id = `inst_${slug || 'cohort'}_${Math.random().toString(36).slice(2, 6)}`;
+  const path = `session_instances/${id}`;
+
+  const payload: Record<string, unknown> = {
+    name: cleanName,
+    defaultLang: input.defaultLang === 'hi' ? 'hi' : 'en',
+    active: true,
+    createdByUid: uid,
+    createdAt: serverTimestamp(),
+  };
+  const cleanNotes = input.notes?.trim().slice(0, 200);
+  if (cleanNotes) {
+    payload.notes = cleanNotes;
+  }
+
+  try {
+    await setDoc(doc(db, 'session_instances', id), payload);
+    return {
+      id,
+      name: cleanName,
+      defaultLang: input.defaultLang === 'hi' ? 'hi' : 'en',
+      notes: cleanNotes,
+      active: true,
+      createdByUid: uid,
+      createdAt: new Date().toISOString(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function resetCloudTelemetry(instanceId?: string): Promise<number> {
+  const colRef = collection(db, 'telemetry_events');
+  let deletedCount = 0;
+  try {
+    while (true) {
+      const q = instanceId
+        ? query(colRef, where('instanceId', '==', instanceId), limit(400))
+        : query(colRef, limit(400));
+      const snap = await getDocs(q);
+      if (snap.empty) break;
+      const batch = writeBatch(db);
+      snap.docs.forEach((docSnap) => {
+        batch.delete(docSnap.ref);
+      });
+      await batch.commit();
+      deletedCount += snap.size;
+      if (snap.size < 400) break;
+    }
+    if (!instanceId) {
+      clearTelemetryQueue();
+    }
+    return deletedCount;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, 'telemetry_events');
+  }
+}
+
+export async function deleteSessionInstance(
+  instanceId: string,
+  alsoDeleteEvents = true
+): Promise<number> {
+  const path = `session_instances/${instanceId}`;
+  let purgedEvents = 0;
+  try {
+    if (alsoDeleteEvents) {
+      purgedEvents = await resetCloudTelemetry(instanceId);
+    }
+    await deleteDoc(doc(db, 'session_instances', instanceId));
+    return purgedEvents;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
 }
 
 // Keep unused BilingualText import clean if omitted

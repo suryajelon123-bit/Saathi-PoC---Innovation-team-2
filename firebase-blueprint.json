@@ -19,6 +19,13 @@
           "maxLength": 64,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
+        "instanceId": {
+          "type": "string",
+          "description": "Optional pilot/cohort session instance identifier from share link.",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
         "language": {
           "type": "string",
           "enum": ["hi", "en"]
@@ -79,6 +86,16 @@
           "type": "string",
           "maxLength": 48
         },
+        "elementId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "xPct": {
+          "type": "integer"
+        },
+        "yPct": {
+          "type": "integer"
+        },
         "source": {
           "type": "string",
           "maxLength": 48
@@ -121,6 +138,40 @@
         "createdAt"
       ]
     },
+    "SessionInstance": {
+      "title": "SessionInstance",
+      "description": "Admin-managed shareable pilot session instance for tracking cohort telemetry.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "defaultLang": {
+          "type": "string",
+          "enum": ["en", "hi"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "defaultLang", "active", "createdByUid", "createdAt"]
+    },
     "AdminRecord": {
       "title": "AdminRecord",
       "description": "Read-only admin membership marker keyed by Firebase Auth UID.",
@@ -137,7 +188,11 @@
   "firestore": {
     "/telemetry_events/{eventId}": {
       "schema": { "$ref": "#/entities/TelemetryEvent" },
-      "description": "Append-only non-PII analytics events written by Saathi sessions and read by verified team admins."
+      "description": "Non-PII analytics events written by Saathi sessions and read/reset by verified team admins."
+    },
+    "/session_instances/{instanceId}": {
+      "schema": { "$ref": "#/entities/SessionInstance" },
+      "description": "Shareable pilot session instances created, listed, and deleted exclusively by verified team admins."
     },
     "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/AdminRecord" },

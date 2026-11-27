@@ -15,8 +15,10 @@ import { SpeakTab } from './components/SpeakTab';
 import { WinsTab } from './components/WinsTab';
 import { AskSaathiSheet } from './components/AskSaathiSheet';
 import { TelemetryDashboard } from './components/TelemetryDashboard';
-import { flushOfflineTelemetry, logEvent } from './utils/telemetry';
+import { flushOfflineTelemetry, logEvent, setTelemetryInstanceId } from './utils/telemetry';
 import { stepStorageKey } from './utils/gamification';
+import { onAuthStateChanged } from 'firebase/auth';
+import { auth, checkIsTeamAdmin } from './firebase';
 import {
   dismissNoVoiceHint,
   pauseOrResumeSpeaking,
@@ -56,7 +58,25 @@ function ensureInitialZeroReset(): void {
   }
 }
 
+function applyInstanceUrlParams(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const instanceParam = params.get('s');
+    const langParam = params.get('l');
+    if (instanceParam) {
+      setTelemetryInstanceId(instanceParam);
+    }
+    if (langParam === 'en' || langParam === 'hi') {
+      localStorage.setItem(STORAGE_KEYS.lang, JSON.stringify(langParam));
+    }
+  } catch {
+    // ignore URL/storage errors
+  }
+}
+
 ensureInitialZeroReset();
+applyInstanceUrlParams();
 
 function readStorage<T>(key: string, fallback: T): T {
   try {
@@ -81,6 +101,7 @@ export default function App() {
   const [isDashboardRoute, setIsDashboardRoute] = useState<boolean>(
     () => typeof window !== 'undefined' && window.location.hash === '#dashboard'
   );
+  const [isTeamAdmin, setIsTeamAdmin] = useState<boolean>(false);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -88,6 +109,23 @@ export default function App() {
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const unsub = onAuthStateChanged(auth, (user) => {
+      if (!user) {
+        if (active) setIsTeamAdmin(false);
+        return;
+      }
+      void checkIsTeamAdmin(user).then((ok) => {
+        if (active) setIsTeamAdmin(ok);
+      });
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
   // Core persisted app state (English first, switchable anytime)
@@ -136,12 +174,97 @@ export default function App() {
   const celebrationCounterRef = useRef<number>(0);
   const homeReadyTimeRef = useRef<number | null>(null);
   const firstTileLoggedRef = useRef<boolean>(false);
+  const currentScreenRef = useRef<string>('plans_home');
+  const screenEnterTimeRef = useRef<number>(Date.now());
+  const lastTapTimeRef = useRef<number>(0);
+
+  const activeScreen = isDashboardRoute
+    ? 'dashboard'
+    : showWalkthrough
+    ? 'walkthrough'
+    : winState
+    ? 'win_modal'
+    : askSheetOpen
+    ? 'ask_saathi'
+    : activeTab === 'problems'
+    ? selectedWeekNum
+      ? 'level_detail'
+      : selectedThemeId
+      ? 'plan_levels'
+      : 'plans_home'
+    : activeTab === 'speak'
+    ? 'speak'
+    : winsInitialSegment === 'feed'
+    ? 'wins_stories'
+    : 'wins_leaderboard';
 
   useEffect(() => {
+    logEvent('session_started', { initial_language: lang, screen: activeScreen }, lang);
     logEvent('language_selected', { initial_language: lang }, lang);
     void flushOfflineTelemetry();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (isDashboardRoute || showSplash) return;
+    const prevScreen = currentScreenRef.current;
+    const now = Date.now();
+    if (prevScreen && prevScreen !== activeScreen) {
+      const dwellSec = Math.max(1, Math.round((now - screenEnterTimeRef.current) / 1000));
+      logEvent('screen_dwell', { screen: prevScreen, duration_sec: dwellSec }, lang);
+    }
+    currentScreenRef.current = activeScreen;
+    screenEnterTimeRef.current = now;
+    logEvent('screen_viewed', { screen: activeScreen, source: prevScreen }, lang);
+  }, [activeScreen, isDashboardRoute, showSplash, lang]);
+
+  useEffect(() => {
+    if (isDashboardRoute || showSplash) return;
+
+    const handleGlobalTap = (e: MouseEvent) => {
+      const now = Date.now();
+      if (now - lastTapTimeRef.current < 160) return;
+      lastTapTimeRef.current = now;
+
+      const vw = Math.max(1, window.innerWidth);
+      const vh = Math.max(1, window.innerHeight);
+      const xPct = Math.max(0, Math.min(100, Math.round((e.clientX / vw) * 100)));
+      const yPct = Math.max(0, Math.min(100, Math.round((e.clientY / vh) * 100)));
+
+      const target = e.target as HTMLElement | null;
+      const interactive = target?.closest(
+        '[data-track-id], button, a, textarea, input, select'
+      ) as HTMLElement | null;
+
+      let elementId = 'canvas_tap';
+      if (interactive) {
+        const trackAttr = interactive.getAttribute('data-track-id');
+        const ariaAttr = interactive.getAttribute('aria-label');
+        const rawText = interactive.textContent?.replace(/\s+/g, ' ').trim();
+        const candidate = trackAttr || ariaAttr || rawText || interactive.tagName.toLowerCase();
+        elementId = candidate
+          .toLowerCase()
+          .replace(/[^a-z0-9_]+/g, '_')
+          .replace(/^_+|_+$/g, '')
+          .slice(0, 64);
+        if (!elementId) elementId = interactive.tagName.toLowerCase();
+      }
+
+      logEvent(
+        'screen_tap',
+        {
+          screen: currentScreenRef.current,
+          element_id: elementId,
+          x_pct: xPct,
+          y_pct: yPct,
+        },
+        lang
+      );
+    };
+
+    document.addEventListener('click', handleGlobalTap, true);
+    return () => document.removeEventListener('click', handleGlobalTap, true);
+  }, [isDashboardRoute, showSplash, lang]);
 
   useEffect(() => {
     return subscribeVoiceStatus((snap) => {
@@ -336,6 +459,7 @@ export default function App() {
     setFeedPosts((prev) =>
       prev.map((p) => (p.id === postId ? { ...p, claps: p.claps + 1 } : p))
     );
+    logEvent('feed_clap', { screen: 'wins_stories', source: postId }, lang);
   };
 
   if (isDashboardRoute) {
@@ -401,6 +525,7 @@ export default function App() {
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
+            data-track-id="header_guide_btn"
             onClick={() => setShowWalkthrough(true)}
             aria-label={lang === 'hi' ? 'गाइड देखें' : 'Open 3-step guide'}
             className="min-h-[40px] min-w-[40px] rounded-full bg-[#F8F7FC] hover:bg-[#F3EEFF] border border-[#E6E3F3] text-[#6D28D9] inline-flex items-center justify-center"
@@ -411,6 +536,7 @@ export default function App() {
           {/* Always-visible Language Toggle */}
           <button
             type="button"
+            data-track-id="header_lang_toggle"
             onClick={handleToggleLanguage}
             aria-label={lang === 'hi' ? 'Switch to English' : 'हिन्दी में बदलें'}
             className="min-h-[40px] px-2.5 rounded-full bg-[#F8F7FC] hover:bg-[#F3EEFF] border border-[#DDD6FE] text-xs font-extrabold text-[#1E1B4B] inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors"
@@ -482,11 +608,16 @@ export default function App() {
             unlockedBadges={badges}
             feedPosts={feedPosts}
             initialSegment={winsInitialSegment}
+            onSegmentChange={setWinsInitialSegment}
             onClapPost={handleClapPost}
-            onOpenDashboard={() => {
-              window.location.hash = '#dashboard';
-              setIsDashboardRoute(true);
-            }}
+            onOpenDashboard={
+              isTeamAdmin
+                ? () => {
+                    window.location.hash = '#dashboard';
+                    setIsDashboardRoute(true);
+                  }
+                : undefined
+            }
           />
         )}
       </main>
@@ -558,6 +689,7 @@ export default function App() {
       >
         <button
           type="button"
+          data-track-id="nav_plans_tab"
           onClick={() => setActiveTab('problems')}
           className={`min-h-[52px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-colors ${
             activeTab === 'problems' ? 'text-[#7C3AED]' : 'text-[#5B5775]'
@@ -571,6 +703,7 @@ export default function App() {
 
         <button
           type="button"
+          data-track-id="nav_speak_tab"
           onClick={() => setActiveTab('speak')}
           className={`min-h-[52px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-extrabold transition-transform active:scale-95 ${
             activeTab === 'speak' ? 'text-[#7C3AED]' : 'text-[#4B4766]'
@@ -592,6 +725,7 @@ export default function App() {
 
         <button
           type="button"
+          data-track-id="nav_wins_tab"
           onClick={() => setActiveTab('wins')}
           className={`min-h-[52px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-colors ${
             activeTab === 'wins' ? 'text-[#7C3AED]' : 'text-[#5B5775]'
