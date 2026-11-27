@@ -1,0 +1,10 @@
+{
+  "name": "Saathi — साथ मिलकर हल",
+  "description": "A minimal, voice-first community hub for school teachers and school leaders to solve classroom challenges together with 4-week action plans.",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

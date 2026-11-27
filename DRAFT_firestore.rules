@@ -1,0 +1,136 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 4.1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable hardened primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedTeamEmail() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in ['suryajelon@gmail.com', 'suryaaru918@gmail.com'];
+    }
+
+    function isTeamAdmin() {
+      return isVerifiedTeamEmail()
+        || (isSignedIn()
+          && request.auth.token.email_verified == true
+          && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    // Strict schema & boundary validation for non-PII TelemetryEvent documents
+    function isValidTelemetryEvent(data) {
+      return data.keys().hasAll([
+          'event',
+          'sessionId',
+          'language',
+          'persona',
+          'prototypeData',
+          'clientTimestamp',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'event',
+          'sessionId',
+          'language',
+          'persona',
+          'prototypeData',
+          'clientTimestamp',
+          'createdAt',
+          'initialLanguage',
+          'fromLang',
+          'toLang',
+          'themeId',
+          'timeToFirstTapMs',
+          'week',
+          'stepNumber',
+          'repeat',
+          'isBadge',
+          'channel',
+          'screen',
+          'source',
+          'mode',
+          'textLength',
+          'scope',
+          'depthPct',
+          'durationSec',
+          'badgeId',
+          'earned',
+          'xpAwarded'
+        ])
+        && data.event is string
+        && data.event.size() >= 1
+        && data.event.size() <= 64
+        && data.event.matches('^[a-z0-9_]+$')
+        && data.sessionId is string
+        && data.sessionId.size() >= 4
+        && data.sessionId.size() <= 64
+        && data.sessionId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.language is string
+        && data.language in ['hi', 'en']
+        && data.persona is string
+        && data.persona in ['teacher', 'hm']
+        && data.prototypeData is bool
+        && data.clientTimestamp is string
+        && data.clientTimestamp.size() >= 10
+        && data.clientTimestamp.size() <= 40
+        && data.createdAt == request.time
+        && (!('initialLanguage' in data) || (data.initialLanguage is string && data.initialLanguage in ['hi', 'en']))
+        && (!('fromLang' in data) || (data.fromLang is string && data.fromLang in ['hi', 'en']))
+        && (!('toLang' in data) || (data.toLang is string && data.toLang in ['hi', 'en']))
+        && (!('themeId' in data) || (data.themeId is string && data.themeId.size() >= 1 && data.themeId.size() <= 64))
+        && (!('timeToFirstTapMs' in data) || (data.timeToFirstTapMs is int && data.timeToFirstTapMs >= 0 && data.timeToFirstTapMs <= 3600000))
+        && (!('week' in data) || (data.week is int && data.week >= 1 && data.week <= 4))
+        && (!('stepNumber' in data) || (data.stepNumber is int && data.stepNumber >= 1 && data.stepNumber <= 3))
+        && (!('repeat' in data) || data.repeat is bool)
+        && (!('isBadge' in data) || data.isBadge is bool)
+        && (!('channel' in data) || (data.channel is string && data.channel.size() >= 1 && data.channel.size() <= 32))
+        && (!('screen' in data) || (data.screen is string && data.screen.size() >= 1 && data.screen.size() <= 48))
+        && (!('source' in data) || (data.source is string && data.source.size() >= 1 && data.source.size() <= 48))
+        && (!('mode' in data) || (data.mode is string && data.mode.size() >= 1 && data.mode.size() <= 32))
+        && (!('textLength' in data) || (data.textLength is int && data.textLength >= 0 && data.textLength <= 5000))
+        && (!('scope' in data) || (data.scope is string && data.scope.size() >= 1 && data.scope.size() <= 24))
+        && (!('depthPct' in data) || (data.depthPct is int && data.depthPct >= 0 && data.depthPct <= 100))
+        && (!('durationSec' in data) || (data.durationSec is int && data.durationSec >= 0 && data.durationSec <= 86400))
+        && (!('badgeId' in data) || (data.badgeId is string && data.badgeId.size() >= 1 && data.badgeId.size() <= 64))
+        && (!('earned' in data) || data.earned is bool)
+        && (!('xpAwarded' in data) || (data.xpAwarded is int && data.xpAwarded >= 0 && data.xpAwarded <= 500));
+    }
+
+    // Boot connection probe used by getDocFromServer(doc(db, 'test', 'connection'))
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // Admin membership records (server/console-managed)
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && request.auth.uid == adminUid;
+      allow list, write: if false;
+    }
+
+    // Append-only non-PII analytics events
+    match /telemetry_events/{eventId} {
+      allow create: if isValidId(eventId) && isValidTelemetryEvent(incoming());
+      allow get: if isValidId(eventId) && isTeamAdmin();
+      allow list: if isVerifiedTeamEmail();
+      allow update, delete: if false;
+    }
+  }
+}

@@ -1,0 +1,151 @@
+{
+  "entities": {
+    "TelemetryEvent": {
+      "title": "TelemetryEvent",
+      "description": "Non-PII product analytics event emitted by Saathi sessions and read by verified team admins.",
+      "type": "object",
+      "properties": {
+        "event": {
+          "type": "string",
+          "description": "Snake-case analytics event name.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "sessionId": {
+          "type": "string",
+          "description": "Anonymous per-tab session identifier.",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "language": {
+          "type": "string",
+          "enum": ["hi", "en"]
+        },
+        "persona": {
+          "type": "string",
+          "enum": ["teacher", "hm"]
+        },
+        "prototypeData": {
+          "type": "boolean"
+        },
+        "clientTimestamp": {
+          "type": "string",
+          "format": "date-time",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "initialLanguage": {
+          "type": "string",
+          "enum": ["hi", "en"]
+        },
+        "fromLang": {
+          "type": "string",
+          "enum": ["hi", "en"]
+        },
+        "toLang": {
+          "type": "string",
+          "enum": ["hi", "en"]
+        },
+        "themeId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "timeToFirstTapMs": {
+          "type": "integer"
+        },
+        "week": {
+          "type": "integer"
+        },
+        "stepNumber": {
+          "type": "integer"
+        },
+        "repeat": {
+          "type": "boolean"
+        },
+        "isBadge": {
+          "type": "boolean"
+        },
+        "channel": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "screen": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "textLength": {
+          "type": "integer"
+        },
+        "scope": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "depthPct": {
+          "type": "integer"
+        },
+        "durationSec": {
+          "type": "integer"
+        },
+        "badgeId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "earned": {
+          "type": "boolean"
+        },
+        "xpAwarded": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "event",
+        "sessionId",
+        "language",
+        "persona",
+        "prototypeData",
+        "clientTimestamp",
+        "createdAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Read-only admin membership marker keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["admin"]
+        }
+      },
+      "required": ["role"]
+    }
+  },
+  "firestore": {
+    "/telemetry_events/{eventId}": {
+      "schema": { "$ref": "#/entities/TelemetryEvent" },
+      "description": "Append-only non-PII analytics events written by Saathi sessions and read by verified team admins."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin role allowlist checked during single-document admin reads."
+    },
+    "/test/connection": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Public read-only connectivity probe document checked via getDocFromServer on app boot."
+    }
+  }
+}
