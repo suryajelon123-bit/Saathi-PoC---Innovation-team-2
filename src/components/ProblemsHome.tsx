@@ -1,12 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { Check, ChevronDown, ChevronRight, ChevronUp } from 'lucide-react';
+import { Check, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, Flame } from 'lucide-react';
 import { THEMES, type AudienceRole, type Lang, type ThemeItem } from '../data';
 import { ReadAloudButton } from './SaathiMascot';
 import { setTelemetryPersona } from '../utils/telemetry';
+import type { DailyGoalStatus } from '../utils/dailyGoal';
 
 interface ProblemsHomeProps {
   lang: Lang;
   progress: Record<string, number[]>;
+  dailyGoal?: DailyGoalStatus;
+  onQuickStartDailyGoal?: () => void;
   onSelectTheme: (theme: ThemeItem) => void;
 }
 
@@ -16,7 +19,13 @@ const LIVE_TILE_GROUPS: number[][] = [
   [2, 4, 7],
 ];
 
-export function ProblemsHome({ lang, progress, onSelectTheme }: ProblemsHomeProps) {
+export function ProblemsHome({
+  lang,
+  progress,
+  dailyGoal,
+  onQuickStartDailyGoal,
+  onSelectTheme,
+}: ProblemsHomeProps) {
   const [groupIndex, setGroupIndex] = useState(0);
   const [roleFilter, setRoleFilter] = useState<AudienceRole>('all');
   const [filterOpen, setFilterOpen] = useState<boolean>(false);
@@ -74,6 +83,72 @@ export function ProblemsHome({ lang, progress, onSelectTheme }: ProblemsHomeProp
         </div>
         <ReadAloudButton text={readSummaryText} lang={lang} screen="problems_home" variant="purple" />
       </div>
+
+      {/* Compact Daily Goal Tracker (24h consistency indicator) */}
+      {dailyGoal ? (
+        <div
+          className={`mb-3 rounded-2xl border px-3.5 py-2.5 flex items-center justify-between gap-2.5 shadow-xs ${
+            dailyGoal.goalMetToday
+              ? 'bg-[#F0FDF4] border-[#BBF7D0]'
+              : 'bg-white border-[#DDD6FE]'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                dailyGoal.goalMetToday
+                  ? 'bg-[#16A34A] text-white'
+                  : 'bg-[#FEF3C7] text-[#EA580C]'
+              }`}
+            >
+              {dailyGoal.goalMetToday ? (
+                <CheckCircle2 className="w-4 h-4" />
+              ) : (
+                <Flame className="w-4 h-4 fill-current" />
+              )}
+            </span>
+            <div className="min-w-0">
+              <p
+                className={`text-xs font-extrabold leading-tight truncate ${
+                  dailyGoal.goalMetToday ? 'text-[#15803D]' : 'text-[#1E1B4B]'
+                }`}
+              >
+                {dailyGoal.goalMetToday
+                  ? lang === 'hi'
+                    ? 'आज का दैनिक लक्ष्य पूरा ✓'
+                    : 'Daily Goal Complete ✓'
+                  : lang === 'hi'
+                  ? 'आज का लक्ष्य: 24 घंटे में 1 कदम (+5 ⭐)'
+                  : 'Daily Goal: 1 quick step every 24h (+5 ⭐)'}
+              </p>
+              <p className="text-[11px] font-semibold text-[#5B5775] truncate">
+                {dailyGoal.goalMetToday
+                  ? lang === 'hi'
+                    ? `बढ़िया लय! ${Math.max(1, dailyGoal.streakDays)} दिन सक्रिय`
+                    : `Great consistency! ${Math.max(1, dailyGoal.streakDays)}-day streak`
+                  : lang === 'hi'
+                  ? 'कोई भी प्लान खोलकर 1 छोटा कदम पूरा करें'
+                  : 'Open a plan & check 1 step to keep your streak'}
+              </p>
+            </div>
+          </div>
+
+          {dailyGoal.goalMetToday ? (
+            <span className="px-2.5 py-1 rounded-lg bg-white border border-[#BBF7D0] text-[11px] font-extrabold text-[#15803D] tabular-nums shrink-0">
+              🔥 {Math.max(1, dailyGoal.streakDays)}d
+            </span>
+          ) : onQuickStartDailyGoal ? (
+            <button
+              type="button"
+              data-track-id="daily_goal_home_btn"
+              onClick={onQuickStartDailyGoal}
+              className="min-h-[36px] px-3 rounded-xl bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs font-extrabold shrink-0 transition-transform active:scale-95"
+            >
+              {lang === 'hi' ? 'शुरू करें →' : 'Try 1 →'}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* Collapsible Filter & Guide Drawer (Keeps Action Plan Cards Front & Center) */}
       <div className="mb-3">
@@ -146,6 +221,7 @@ export function ProblemsHome({ lang, progress, onSelectTheme }: ProblemsHomeProp
             <button
               key={theme.id}
               type="button"
+              data-tour-target={idx === 0 ? 'tour-plan-card' : undefined}
               onClick={() => onSelectTheme(theme)}
               style={{ backgroundColor: theme.color }}
               className={`group relative overflow-hidden rounded-xl p-3 text-left text-white flex flex-col justify-between transition-all active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7C3AED] shadow-sm ${getTileGridClass(

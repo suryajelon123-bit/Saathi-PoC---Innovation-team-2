@@ -237,7 +237,10 @@ export function SpeakTab({ lang, onAddPost, onGoToFeed }: SpeakTabProps) {
       </div>
 
       {/* Mode Switcher (48px+ touch targets) */}
-      <div className="grid grid-cols-2 gap-2 p-1.5 bg-[#EDE9FE] rounded-2xl">
+      <div
+        data-tour-target="tour-speak-mode"
+        className="grid grid-cols-2 gap-2 p-1.5 bg-[#EDE9FE] rounded-2xl"
+      >
         <button
           type="button"
           onClick={() => {
@@ -343,7 +346,10 @@ export function SpeakTab({ lang, onAddPost, onGoToFeed }: SpeakTabProps) {
         </div>
 
         {/* 2. Quick Voice Starters (44px+ touch chips) */}
-        <div className="pt-3 border-t border-[#E6E3F3]">
+        <div
+          data-tour-target="tour-speak-starters"
+          className="pt-3 border-t border-[#E6E3F3]"
+        >
           <p className="text-xs font-extrabold text-[#5B5775] mb-2">
             {lang === 'hi'
               ? '2. झटपट शुरू करने के लिए दबाएं या नीचे बोलें/लिखें:'
@@ -424,6 +430,7 @@ export function SpeakTab({ lang, onAddPost, onGoToFeed }: SpeakTabProps) {
 
           {/* Directly Attached Voice Mic + Send Controls */}
           <div
+            data-tour-target="tour-speak-composer-actions"
             className={`px-3 py-2.5 border-t ${
               isSolution
                 ? 'bg-[#F0FDF4]/70 border-[#DCFCE7]'

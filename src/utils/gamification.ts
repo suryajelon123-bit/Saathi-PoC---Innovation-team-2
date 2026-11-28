@@ -151,3 +151,164 @@ export function getWeekMicroSteps(theme: ThemeItem, week: WeekPlan): WeekMicroSt
 export function stepStorageKey(themeId: string, weekNum: number, stepNum: number): string {
   return `${themeId}:w${weekNum}:s${stepNum}`;
 }
+
+export interface BadgeStats {
+  points: number;
+  totalCompletedLevels: number;
+  checkedStepsCount: number;
+  maxPlanWeeksDone: number;
+  completedPlansCount: number;
+  userPostsCount: number;
+}
+
+export interface BadgeProgressInfo {
+  tier: number;
+  maxTier: number;
+  currentValue: number;
+  targetValue: number;
+  remaining: number;
+  progressPct: number;
+  counterLabel: string;
+  nextGoalLabel: BilingualText;
+  accentColor: string;
+}
+
+function computeTieredProgress(
+  rawValue: number,
+  tiers: [number, number, number],
+  unit: BilingualText,
+  accentColor: string
+): BadgeProgressInfo {
+  const maxTier = tiers.length;
+  let tier = 0;
+  for (let i = 0; i < tiers.length; i += 1) {
+    if (rawValue >= tiers[i]) tier = i + 1;
+  }
+
+  if (tier >= maxTier) {
+    const top = tiers[maxTier - 1];
+    return {
+      tier,
+      maxTier,
+      currentValue: rawValue,
+      targetValue: top,
+      remaining: 0,
+      progressPct: 100,
+      counterLabel: `${rawValue} / ${top}`,
+      nextGoalLabel: {
+        hi: 'सर्वोच्च स्तर पूरा! 🎉',
+        en: 'Max level reached! 🎉',
+      },
+      accentColor,
+    };
+  }
+
+  const prevFloor = tier === 0 ? 0 : tiers[tier - 1];
+  const nextTarget = tiers[tier];
+  const span = Math.max(1, nextTarget - prevFloor);
+  const gained = Math.max(0, rawValue - prevFloor);
+  const remaining = Math.max(0, nextTarget - rawValue);
+  const pct =
+    rawValue <= 0
+      ? 0
+      : Math.min(98, Math.max(6, Math.round((gained / span) * 100)));
+
+  return {
+    tier,
+    maxTier,
+    currentValue: rawValue,
+    targetValue: nextTarget,
+    remaining,
+    progressPct: pct,
+    counterLabel: `${rawValue} / ${nextTarget}`,
+    nextGoalLabel:
+      tier === 0
+        ? {
+            hi: `स्तर 1 के लिए ${remaining} ${unit.hi} और`,
+            en: `${remaining} ${unit.en} to Level 1`,
+          }
+        : {
+            hi: `स्तर ${tier + 1} के लिए ${remaining} ${unit.hi} और`,
+            en: `${remaining} ${unit.en} to Level ${tier + 1}`,
+          },
+    accentColor,
+  };
+}
+
+export function getBadgeLevelProgress(
+  badgeId: string,
+  stats: BadgeStats,
+  isEarned: boolean
+): BadgeProgressInfo {
+  switch (badgeId) {
+    case 'first-step': {
+      const actions = Math.max(
+        isEarned ? 1 : 0,
+        stats.checkedStepsCount + stats.totalCompletedLevels
+      );
+      return computeTieredProgress(
+        actions,
+        [1, 5, 15],
+        { hi: 'कदम', en: actions === 0 ? 'step' : 'steps' },
+        '#16A34A'
+      );
+    }
+    case 'streak-4': {
+      const levels = Math.max(isEarned ? 4 : 0, stats.totalCompletedLevels);
+      return computeTieredProgress(
+        levels,
+        [4, 8, 16],
+        { hi: 'लेवल', en: 'levels' },
+        '#7C3AED'
+      );
+    }
+    case 'voice-sharer': {
+      const posts = Math.max(isEarned ? 1 : 0, stats.userPostsCount);
+      return computeTieredProgress(
+        posts,
+        [1, 3, 10],
+        { hi: 'आवाज़', en: 'voice notes' },
+        '#0284C7'
+      );
+    }
+    case 'district-leader': {
+      const pts = Math.max(isEarned ? 200 : 0, stats.points);
+      return computeTieredProgress(
+        pts,
+        [200, 350, 500],
+        { hi: '⭐', en: '⭐ XP' },
+        '#D97706'
+      );
+    }
+    case 'problem-solver':
+    default: {
+      if (!isEarned && stats.completedPlansCount === 0) {
+        const doneWeeks = Math.min(4, Math.max(0, stats.maxPlanWeeksDone));
+        const remaining = Math.max(0, 4 - doneWeeks);
+        const pct = doneWeeks === 0 ? 0 : Math.round((doneWeeks / 4) * 100);
+        return {
+          tier: 0,
+          maxTier: 3,
+          currentValue: doneWeeks,
+          targetValue: 4,
+          remaining,
+          progressPct: pct,
+          counterLabel: `${doneWeeks} / 4`,
+          nextGoalLabel: {
+            hi: `स्तर 1 के लिए ${remaining} लेवल और`,
+            en: `${remaining} levels to Level 1`,
+          },
+          accentColor: '#E11D48',
+        };
+      }
+      const plans = Math.max(isEarned ? 1 : 0, stats.completedPlansCount);
+      return computeTieredProgress(
+        plans,
+        [1, 2, 4],
+        { hi: 'प्लान', en: 'plans' },
+        '#E11D48'
+      );
+    }
+  }
+}
+

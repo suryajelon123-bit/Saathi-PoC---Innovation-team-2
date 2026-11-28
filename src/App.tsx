@@ -19,15 +19,27 @@ import {
   type ThemeItem,
 } from './data';
 import { SaathiSparkle } from './components/SaathiMascot';
-import { FirstRunWalkthrough, SplashScreen } from './components/SplashAndWalkthrough';
+import { FirstRunWalkthrough, SplashScreen, type TourStage } from './components/SplashAndWalkthrough';
 import { ProblemsHome } from './components/ProblemsHome';
 import { ThemePathView, WeekCardView, WinModal } from './components/ThemeAndWeek';
 import { SpeakTab } from './components/SpeakTab';
 import { WinsTab } from './components/WinsTab';
 import { AskSaathiSheet } from './components/AskSaathiSheet';
 import { TelemetryDashboard } from './components/TelemetryDashboard';
-import { flushOfflineTelemetry, logEvent, setTelemetryInstanceId } from './utils/telemetry';
+import { DailyGoalNotification } from './components/DailyGoalNotification';
+import {
+  flushOfflineTelemetry,
+  getTelemetryInstanceId,
+  logEvent,
+  setTelemetryInstanceId,
+} from './utils/telemetry';
 import { stepStorageKey } from './utils/gamification';
+import {
+  dismissDailyGoalReminder,
+  getDailyGoalStatus,
+  recordDailyStepCompleted,
+  type DailyGoalStatus,
+} from './utils/dailyGoal';
 import {
   dismissNoVoiceHint,
   pauseOrResumeSpeaking,
@@ -170,9 +182,12 @@ export default function App() {
     noVoiceHint: boolean;
   }>({ state: 'idle', label: '', noVoiceHint: false });
 
+  const [dailyGoal, setDailyGoal] = useState<DailyGoalStatus>(() => getDailyGoalStatus());
+
   const celebrationCounterRef = useRef<number>(0);
   const homeReadyTimeRef = useRef<number | null>(null);
   const firstTileLoggedRef = useRef<boolean>(false);
+  const dailyGoalShownLoggedRef = useRef<boolean>(false);
   const currentScreenRef = useRef<string>('plans_home');
   const screenEnterTimeRef = useRef<number>(Date.now());
   const lastTapTimeRef = useRef<number>(0);
@@ -288,18 +303,61 @@ export default function App() {
     document.documentElement.lang = lang;
   }, [lang]);
 
+  // Refresh 24-hour Daily Goal status periodically and on tab focus
+  useEffect(() => {
+    const syncDailyGoal = () => setDailyGoal(getDailyGoalStatus());
+    const interval = window.setInterval(syncDailyGoal, 60_000);
+    window.addEventListener('focus', syncDailyGoal);
+    document.addEventListener('visibilitychange', syncDailyGoal);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', syncDailyGoal);
+      document.removeEventListener('visibilitychange', syncDailyGoal);
+    };
+  }, []);
+
+  const getWalkthroughKey = () => `saathi_walkthrough_v6_${getTelemetryInstanceId()}`;
+
   const handleSplashDone = useCallback(() => {
     setShowSplash(false);
     homeReadyTimeRef.current = Date.now();
-    const seen = readStorage<boolean>(STORAGE_KEYS.walkthrough, false);
+    const seen = readStorage<boolean>(`saathi_walkthrough_v6_${getTelemetryInstanceId()}`, false);
     if (!seen) {
+      setActiveTab('problems');
+      setSelectedThemeId(null);
+      setSelectedWeekNum(null);
       setShowWalkthrough(true);
     }
   }, []);
 
+  const handleNavigateTourStage = useCallback((stage: TourStage) => {
+    if (stage === 'plans_home') {
+      setActiveTab('problems');
+      setSelectedThemeId(null);
+      setSelectedWeekNum(null);
+    } else if (stage === 'plan_levels') {
+      setActiveTab('problems');
+      setSelectedThemeId(THEMES[0].id);
+      setSelectedWeekNum(null);
+    } else if (stage === 'speak') {
+      setActiveTab('speak');
+      setSelectedThemeId(null);
+      setSelectedWeekNum(null);
+    } else if (stage === 'wins') {
+      setActiveTab('wins');
+      setWinsInitialSegment('leaderboard');
+      setSelectedThemeId(null);
+      setSelectedWeekNum(null);
+    }
+  }, []);
+
   const handleCloseWalkthrough = () => {
-    writeStorage(STORAGE_KEYS.walkthrough, true);
+    writeStorage(getWalkthroughKey(), true);
     setShowWalkthrough(false);
+    setActiveTab('problems');
+    setSelectedThemeId(null);
+    setSelectedWeekNum(null);
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const handleToggleLanguage = () => {
@@ -361,21 +419,24 @@ export default function App() {
     const nextChecked = !wasChecked;
     setCheckedSteps((prev) => ({ ...prev, [key]: nextChecked }));
 
-    if (nextChecked && !rewardedStepsRef.current[key]) {
-      rewardedStepsRef.current[key] = true;
-      writeStorage('saathi_rewarded_steps', rewardedStepsRef.current);
+    if (nextChecked) {
+      setDailyGoal(recordDailyStepCompleted());
+      if (!rewardedStepsRef.current[key]) {
+        rewardedStepsRef.current[key] = true;
+        writeStorage('saathi_rewarded_steps', rewardedStepsRef.current);
 
-      const nextPoints = points + 5;
-      setPoints(nextPoints);
-      const newBadges = new Set(badges);
-      newBadges.add('first-step');
-      if (nextPoints >= 200) newBadges.add('district-leader');
-      setBadges(Array.from(newBadges));
-      logEvent(
-        'step_checked',
-        { theme_id: themeId, week: weekNum, step_number: stepNum, xp_awarded: 5 },
-        lang
-      );
+        const nextPoints = points + 5;
+        setPoints(nextPoints);
+        const newBadges = new Set(badges);
+        newBadges.add('first-step');
+        if (nextPoints >= 200) newBadges.add('district-leader');
+        setBadges(Array.from(newBadges));
+        logEvent(
+          'step_checked',
+          { theme_id: themeId, week: weekNum, step_number: stepNum, xp_awarded: 5 },
+          lang
+        );
+      }
     }
   };
 
@@ -413,6 +474,7 @@ export default function App() {
       setBadges(Array.from(newBadges));
     }
 
+    setDailyGoal(recordDailyStepCompleted());
     logEvent(
       'week_completed',
       { theme_id: selectedThemeId, week: targetWeekNum, repeat: alreadyDone },
@@ -461,6 +523,30 @@ export default function App() {
     logEvent('feed_clap', { screen: 'wins_stories', source: postId }, lang);
   };
 
+  const suggestedDailyTheme =
+    THEMES.find((t) => {
+      const done = progress[t.id]?.length ?? 0;
+      return done > 0 && done < 4;
+    }) ||
+    THEMES.find((t) => (progress[t.id]?.length ?? 0) === 0) ||
+    THEMES[0];
+
+  const showDailyGoalBanner =
+    !showSplash &&
+    !showWalkthrough &&
+    !winState &&
+    !askSheetOpen &&
+    !isDashboardRoute &&
+    dailyGoal.isReminderDue &&
+    voiceStatus.state === 'idle' &&
+    !voiceStatus.noVoiceHint;
+
+  useEffect(() => {
+    if (!showDailyGoalBanner || dailyGoalShownLoggedRef.current) return;
+    dailyGoalShownLoggedRef.current = true;
+    logEvent('daily_goal_shown', { theme_id: suggestedDailyTheme.id }, lang);
+  }, [showDailyGoalBanner, suggestedDailyTheme.id, lang]);
+
   if (isDashboardRoute) {
     return (
       <TelemetryDashboard
@@ -480,6 +566,17 @@ export default function App() {
       ? activeTheme.weeks.find((w) => w.weekNumber === selectedWeekNum) || null
       : null;
 
+  const handleStartDailyGoalStep = (targetTheme: ThemeItem) => {
+    logEvent('daily_goal_cta_tapped', { theme_id: targetTheme.id }, lang);
+    setDailyGoal(dismissDailyGoalReminder());
+    handleSelectTheme(targetTheme);
+  };
+
+  const handleDismissDailyGoal = () => {
+    logEvent('daily_goal_dismissed', { theme_id: suggestedDailyTheme.id }, lang);
+    setDailyGoal(dismissDailyGoalReminder());
+  };
+
   return (
     <div className="min-h-screen bg-[#F8F7FC] text-[#1E1B4B] flex flex-col">
       {showSplash ? <SplashScreen lang={lang} onDone={handleSplashDone} /> : null}
@@ -487,7 +584,18 @@ export default function App() {
         <FirstRunWalkthrough
           lang={lang}
           onChangeLang={handleChangeLanguage}
+          onNavigateStage={handleNavigateTourStage}
           onClose={handleCloseWalkthrough}
+        />
+      ) : null}
+      {showDailyGoalBanner ? (
+        <DailyGoalNotification
+          lang={lang}
+          suggestedTheme={suggestedDailyTheme}
+          hoursSinceLastStep={dailyGoal.hoursSinceLastStep}
+          streakDays={dailyGoal.streakDays}
+          onStartStep={handleStartDailyGoalStep}
+          onDismiss={handleDismissDailyGoal}
         />
       ) : null}
 
@@ -540,7 +648,12 @@ export default function App() {
           <button
             type="button"
             data-track-id="header_guide_btn"
-            onClick={() => setShowWalkthrough(true)}
+            onClick={() => {
+              setActiveTab('problems');
+              setSelectedThemeId(null);
+              setSelectedWeekNum(null);
+              setShowWalkthrough(true);
+            }}
             aria-label={lang === 'hi' ? 'गाइड देखें' : 'Open 3-step guide'}
             className="min-h-[40px] min-w-[40px] rounded-full bg-[#F8F7FC] hover:bg-[#F3EEFF] border border-[#E6E3F3] text-[#6D28D9] inline-flex items-center justify-center"
           >
@@ -551,6 +664,7 @@ export default function App() {
           <button
             type="button"
             data-track-id="header_lang_toggle"
+            data-tour-target="tour-lang-toggle"
             onClick={handleToggleLanguage}
             aria-label={lang === 'hi' ? 'Switch to English' : 'हिन्दी में बदलें'}
             className="min-h-[40px] px-2.5 rounded-full bg-[#F8F7FC] hover:bg-[#F3EEFF] border border-[#DDD6FE] text-xs font-extrabold text-[#1E1B4B] inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors"
@@ -603,6 +717,8 @@ export default function App() {
             <ProblemsHome
               lang={lang}
               progress={progress}
+              dailyGoal={dailyGoal}
+              onQuickStartDailyGoal={() => handleStartDailyGoalStep(suggestedDailyTheme)}
               onSelectTheme={handleSelectTheme}
             />
           )
@@ -621,6 +737,8 @@ export default function App() {
             points={points}
             unlockedBadges={badges}
             feedPosts={feedPosts}
+            progress={progress}
+            checkedSteps={checkedSteps}
             initialSegment={winsInitialSegment}
             onSegmentChange={setWinsInitialSegment}
             onClapPost={handleClapPost}
@@ -718,6 +836,7 @@ export default function App() {
         <button
           type="button"
           data-track-id="nav_speak_tab"
+          data-tour-target="tour-speak-tab"
           onClick={() => setActiveTab('speak')}
           className={`min-h-[52px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-extrabold transition-transform active:scale-95 ${
             activeTab === 'speak' ? 'text-[#7C3AED]' : 'text-[#4B4766]'
@@ -740,6 +859,7 @@ export default function App() {
         <button
           type="button"
           data-track-id="nav_wins_tab"
+          data-tour-target="tour-wins-tab"
           onClick={() => setActiveTab('wins')}
           className={`min-h-[52px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-colors ${
             activeTab === 'wins' ? 'text-[#7C3AED]' : 'text-[#5B5775]'

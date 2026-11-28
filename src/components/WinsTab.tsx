@@ -8,13 +8,20 @@ import {
 } from '../data';
 import { ReadAloudButton } from './SaathiMascot';
 import { logEvent } from '../utils/telemetry';
-import { getTeacherLevelProgress, TEACHER_LEVELS } from '../utils/gamification';
+import {
+  getBadgeLevelProgress,
+  getTeacherLevelProgress,
+  TEACHER_LEVELS,
+  type BadgeStats,
+} from '../utils/gamification';
 
 interface WinsTabProps {
   lang: Lang;
   points: number;
   unlockedBadges: string[];
   feedPosts: FeedPost[];
+  progress?: Record<string, number[]>;
+  checkedSteps?: Record<string, boolean>;
   initialSegment?: 'leaderboard' | 'feed';
   previewMode?: boolean;
   onSegmentChange?: (seg: 'leaderboard' | 'feed') => void;
@@ -34,6 +41,8 @@ export function WinsTab({
   points,
   unlockedBadges,
   feedPosts,
+  progress = {},
+  checkedSteps = {},
   initialSegment = 'leaderboard',
   previewMode = false,
   onSegmentChange,
@@ -43,7 +52,7 @@ export function WinsTab({
   const [segment, setSegment] = useState<'leaderboard' | 'feed'>(initialSegment);
   const [scope, setScope] = useState<'school' | 'block' | 'district'>('school');
   const [selectedBadgeId, setSelectedBadgeId] = useState<string | null>(null);
-  const [badgesOpen, setBadgesOpen] = useState<boolean>(false);
+  const [badgesOpen, setBadgesOpen] = useState<boolean>(true);
 
   const feedEnterTimeRef = useRef<number | null>(null);
   const maxScrollDepthRef = useRef<number>(0);
@@ -108,6 +117,18 @@ export function WinsTab({
   const top3 = combined.slice(0, 3);
 
   const levelInfo = getTeacherLevelProgress(points);
+
+  const badgeStats: BadgeStats = {
+    points,
+    totalCompletedLevels: Object.values(progress).reduce((sum, arr) => sum + arr.length, 0),
+    checkedStepsCount: Object.values(checkedSteps).filter(Boolean).length,
+    maxPlanWeeksDone: Object.values(progress).reduce(
+      (max, arr) => Math.max(max, arr.length),
+      0
+    ),
+    completedPlansCount: Object.values(progress).filter((arr) => arr.length >= 4).length,
+    userPostsCount: feedPosts.filter((p) => p.isUserPost).length,
+  };
 
   const winsReadText =
     segment === 'leaderboard'
@@ -189,7 +210,10 @@ export function WinsTab({
       {segment === 'leaderboard' ? (
         <div className="space-y-4">
           {/* Unified Massive Teacher Level Card */}
-          <div className="rounded-3xl bg-gradient-to-br from-white via-[#FAF8FF] to-[#F3EEFF] border border-[#DDD6FE] p-5 shadow-sm">
+          <div
+            data-tour-target="tour-wins-card"
+            className="rounded-3xl bg-gradient-to-br from-white via-[#FAF8FF] to-[#F3EEFF] border border-[#DDD6FE] p-5 shadow-sm"
+          >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3.5 min-w-0">
                 <div
@@ -412,7 +436,7 @@ export function WinsTab({
             })}
           </div>
 
-          {/* Collapsible Badges Section */}
+          {/* Badge Categories with Visual Next-Level Progress Bars */}
           <div className="bg-white rounded-2xl border border-[#E6E3F3] overflow-hidden shadow-xs">
             <button
               type="button"
@@ -432,7 +456,9 @@ export function WinsTab({
                   })()}
                 </p>
                 <p className="text-xs text-[#5B5775]">
-                  {lang === 'hi' ? 'देखने के लिए दबाएं' : 'Tap to view all badges'}
+                  {lang === 'hi'
+                    ? 'हर श्रेणी में अगले स्तर तक की प्रगति देखें'
+                    : 'Track how close you are to the next level in each badge'}
                 </p>
               </div>
               {badgesOpen ? (
@@ -443,35 +469,110 @@ export function WinsTab({
             </button>
 
             {badgesOpen ? (
-              <div className="px-4 pb-4 pt-2 border-t border-[#F1EEF9]">
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-                  {BADGES_DATA.map((b) => {
+              <div className="px-4 pb-4 pt-3 border-t border-[#F1EEF9]">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {BADGES_DATA.map((b, idx) => {
                     const isEarned = unlockedBadges.includes(b.id);
+                    const info = getBadgeLevelProgress(b.id, badgeStats, isEarned);
+                    const isSelected = selectedBadgeId === b.id;
+                    const isWideLast =
+                      idx === BADGES_DATA.length - 1 && BADGES_DATA.length % 2 === 1;
+
                     return (
                       <button
                         key={b.id}
                         type="button"
                         onClick={() => {
                           setSelectedBadgeId(b.id);
-                          logEvent('badge_viewed', { badge_id: b.id, earned: isEarned }, lang);
+                          logEvent(
+                            'badge_viewed',
+                            { badge_id: b.id, earned: isEarned },
+                            lang
+                          );
                         }}
-                        className={`min-h-[76px] p-2.5 rounded-2xl border text-center flex flex-col items-center justify-center gap-1 transition-transform active:scale-95 ${
-                          isEarned
-                            ? 'bg-[#F3EEFF] border-[#C4B5FD] text-[#1E1B4B]'
-                            : 'bg-[#F8F7FC] border-[#E6E3F3] text-[#7B7696] opacity-75'
+                        className={`p-3.5 rounded-2xl border text-left flex flex-col gap-2.5 transition-all active:scale-[0.99] ${
+                          isWideLast ? 'sm:col-span-2' : ''
+                        } ${
+                          isSelected
+                            ? 'ring-2 ring-[#7C3AED]/30 bg-[#FAF8FF] border-[#7C3AED]'
+                            : info.tier > 0
+                            ? 'bg-[#FAF8FF] border-[#DDD6FE] text-[#1E1B4B]'
+                            : 'bg-[#F8F7FC] border-[#E6E3F3] text-[#1E1B4B]'
                         }`}
                       >
-                        <span className="text-2xl">{b.icon}</span>
-                        <span className="text-xs font-bold leading-tight">{b.title[lang]}</span>
+                        <div className="flex items-start justify-between gap-2.5">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              className={`w-10 h-10 rounded-xl flex items-center justify-center text-xl shrink-0 border ${
+                                info.tier > 0
+                                  ? 'bg-white border-[#DDD6FE] shadow-xs'
+                                  : 'bg-white/80 border-[#E6E3F3] opacity-80'
+                              }`}
+                            >
+                              {b.icon}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-sm font-extrabold text-[#1E1B4B] leading-tight truncate">
+                                {b.title[lang]}
+                              </p>
+                              <p className="text-[11px] font-medium text-[#5B5775] leading-snug mt-0.5 line-clamp-1">
+                                {b.desc[lang]}
+                              </p>
+                            </div>
+                          </div>
+
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold tabular-nums shrink-0 ${
+                              info.tier > 0
+                                ? 'bg-[#EDE9FE] text-[#6D28D9]'
+                                : 'bg-[#E2E8F0]/70 text-[#475569]'
+                            }`}
+                          >
+                            {info.tier > 0
+                              ? lang === 'hi'
+                                ? `स्तर ${info.tier}/${info.maxTier}`
+                                : `Lvl ${info.tier}/${info.maxTier}`
+                              : lang === 'hi'
+                              ? `स्तर 0/${info.maxTier}`
+                              : `Lvl 0/${info.maxTier}`}
+                          </span>
+                        </div>
+
+                        {/* Visual Progress Bar Beneath Badge Category */}
+                        <div className="w-full space-y-1.5">
+                          <div
+                            role="progressbar"
+                            aria-label={`${b.title[lang]} progress`}
+                            aria-valuenow={info.progressPct}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            className="h-2.5 w-full rounded-full bg-[#EDE9FE] overflow-hidden"
+                          >
+                            <div
+                              className="h-full rounded-full transition-all duration-500"
+                              style={{
+                                width: `${info.progressPct}%`,
+                                backgroundColor: info.accentColor,
+                              }}
+                            />
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 text-[11px] font-bold tabular-nums">
+                            <span className="text-[#4B4766] truncate">
+                              {info.nextGoalLabel[lang]}
+                            </span>
+                            <span
+                              className="font-extrabold shrink-0"
+                              style={{ color: info.accentColor }}
+                            >
+                              {info.counterLabel}
+                            </span>
+                          </div>
+                        </div>
                       </button>
                     );
                   })}
                 </div>
-                {selectedBadgeId ? (
-                  <p className="mt-2.5 text-xs font-semibold text-[#6D28D9] text-center">
-                    {BADGES_DATA.find((b) => b.id === selectedBadgeId)?.desc[lang]}
-                  </p>
-                ) : null}
               </div>
             ) : null}
           </div>

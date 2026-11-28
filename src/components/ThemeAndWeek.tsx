@@ -223,7 +223,10 @@ export function ThemePathView({
             return (
               <div key={week.weekNumber} className="w-full flex flex-col items-center">
                 {/* Level Node Row */}
-                <div className={`relative flex items-center gap-3 ${WINDING_OFFSETS[idx]}`}>
+                <div
+                  data-tour-target={idx === 0 ? 'tour-level-nodes' : undefined}
+                  className={`relative flex items-center gap-3 ${WINDING_OFFSETS[idx]}`}
+                >
                   {isCurrent ? (
                     <span
                       aria-hidden="true"
@@ -351,7 +354,7 @@ export function ThemePathView({
                       ) : null}
 
                       {/* Interactive Step-by-Step Checklist */}
-                      <div className="mt-4 space-y-2.5">
+                      <div data-tour-target="tour-micro-steps" className="mt-4 space-y-2.5">
                         {microSteps.map((step, sIdx) => {
                           const key = stepStorageKey(
                             theme.id,
@@ -432,6 +435,7 @@ export function ThemePathView({
                       {/* Primary Action Plan Completion CTA */}
                       <button
                         type="button"
+                        data-tour-target="tour-solve-btn"
                         onClick={() => onCompleteWeek(activeWeekPlan.weekNumber)}
                         className={`mt-5 w-full min-h-[54px] rounded-2xl font-extrabold text-base inline-flex items-center justify-center gap-2 transition-transform active:scale-[0.98] shadow-md ${
                           isActiveWeekDone || doneStepsCount >= 3

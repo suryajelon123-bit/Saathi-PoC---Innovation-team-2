@@ -1,15 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import {
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  Globe,
-  Mic,
-  Send,
-  Trophy,
-  Volume2,
-  X,
-} from 'lucide-react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Globe, Volume2, X } from 'lucide-react';
 import type { Lang } from '../data';
 import { SaathiMascot, SaathiSparkle } from './SaathiMascot';
 import { speakText } from '../utils/voice';
@@ -55,172 +45,329 @@ export function SplashScreen({
   );
 }
 
-const WALKTHROUGH_STEPS = [
+export type TourStage = 'plans_home' | 'plan_levels' | 'speak' | 'wins';
+
+interface TourStep {
+  id: string;
+  step: number;
+  section: 1 | 2 | 3;
+  stage: TourStage;
+  targetSelector: string;
+  sectionLabel: { en: string; hi: string };
+  title: { en: string; hi: string };
+  desc: { en: string; hi: string };
+  cta: { en: string; hi: string };
+}
+
+const WALKTHROUGH_STEPS: TourStep[] = [
   {
-    step: 1 as const,
-    emoji: '🗺️',
-    tabHint: { en: 'Tab 1 · Plans', hi: 'टैब 1 · प्लान' },
+    id: 'tour_lang_switch',
+    step: 1,
+    section: 1,
+    stage: 'plans_home',
+    targetSelector: '[data-tour-target="tour-lang-toggle"]',
+    sectionLabel: {
+      en: 'WELCOME · LANGUAGE',
+      hi: 'स्वागत है · भाषा चुनें',
+    },
     title: {
-      en: '1. Tap a plan & finish its levels',
-      hi: '1. प्लान खोलें और लेवल पूरे करें',
+      en: 'STEP 1: Choose English or हिन्दी anytime',
+      hi: 'कदम 1: अपनी पसंदीदा भाषा चुनें',
     },
     desc: {
-      en: 'Click any plan to see its 4 levels and quick 3-step guide. Finish a level and tap “I solved this” for +50 XP.',
-      hi: 'किसी भी प्लान पर दबाकर 4 लेवल और 3-कदम गाइड देखें। लेवल पूरा करके “मैंने हल किया” दबाएं और +50 XP पाएं।',
+      en: 'Pick your language below—or tap EN / हिं at the top right anytime to switch text and voice.',
+      hi: 'नीचे English या हिन्दी चुनें — या ऊपर कोने से कभी भी भाषा और आवाज़ बदलें।',
     },
-    tip: {
-      en: 'Each level takes ~10 mins in class',
-      hi: 'हर लेवल क्लास में बस 10 मिनट का है',
-    },
+    cta: { en: 'Continue →', hi: 'आगे बढ़ें →' },
   },
   {
-    step: 2 as const,
-    emoji: '🎙️',
-    tabHint: { en: 'Tab 2 · Speak', hi: 'टैब 2 · बोलें' },
+    id: 'tour_plan_card',
+    step: 2,
+    section: 1,
+    stage: 'plans_home',
+    targetSelector: '[data-tour-target="tour-plan-card"]',
+    sectionLabel: {
+      en: 'PLANS FLOW · 1 OF 4',
+      hi: 'प्लान गाइड · 1 / 4',
+    },
     title: {
-      en: '2. Record your challenge or solution',
-      hi: '2. बोलकर समस्या या समाधान भेजें',
+      en: 'STEP 2: Tap any Plan card to open it',
+      hi: 'कदम 2: किसी भी प्लान कार्ड को दबाकर खोलें',
     },
     desc: {
-      en: 'Open Speak, pick Need Help or I solved this, tap the mic to record your voice, and send it to peers.',
-      hi: 'बोलें टैब में मदद या समाधान चुनें, माइक दबाकर बोलें और सीधे दूसरे शिक्षकों को भेजें।',
+      en: 'Pick a classroom challenge (like Attendance or Foundational Reading) to open its 4-week guided action plan.',
+      hi: 'अपनी कक्षा की जरूरत चुनें और 4 हफ़्तों का आसान एक्शन प्लान खोलें।',
     },
-    tip: {
-      en: 'No typing needed — speak in English or Hindi',
-      hi: 'टाइप की ज़रूरत नहीं — बोलकर साझा करें',
-    },
+    cta: { en: 'Open a plan →', hi: 'प्लान देखें →' },
   },
   {
-    step: 3 as const,
-    emoji: '🏆',
-    tabHint: { en: 'Tab 3 · Wins', hi: 'टैब 3 · जीत' },
+    id: 'tour_plan_levels',
+    step: 3,
+    section: 1,
+    stage: 'plan_levels',
+    targetSelector: '[data-tour-target="tour-level-nodes"]',
+    sectionLabel: {
+      en: 'PLANS FLOW · 2 OF 4',
+      hi: 'प्लान गाइड · 2 / 4',
+    },
     title: {
-      en: '3. Check your leaderboard position',
-      hi: '3. लीडरबोर्ड में अपनी रैंक देखें',
+      en: 'STEP 3: See your 4 Weekly Levels',
+      hi: 'कदम 3: अपने 4 साप्ताहिक लेवल देखें',
     },
     desc: {
-      en: 'Open Wins to see your XP level, check your rank across your school, block, or district, and read stories.',
-      hi: 'जीत टैब में अपना XP स्तर, स्कूल-ब्लॉक-ज़िले में अपनी रैंक और शिक्षकों की कहानियाँ देखें।',
+      en: 'Each plan has 4 weekly levels. Start on Level 1 now—completing each level unlocks the next level automatically.',
+      hi: 'हर प्लान में 4 साप्ताहिक लेवल हैं। लेवल 1 से शुरू करें—हर लेवल पूरा करने पर अगला लेवल अपने-आप खुल जाएगा।',
     },
-    tip: {
-      en: 'Earn XP on every step, level & voice note',
-      hi: 'हर कदम, लेवल और आवाज़ पर XP बढ़ता है',
+    cta: { en: 'Got it', hi: 'समझ गया' },
+  },
+  {
+    id: 'tour_micro_steps',
+    step: 4,
+    section: 1,
+    stage: 'plan_levels',
+    targetSelector: '[data-tour-target="tour-micro-steps"]',
+    sectionLabel: {
+      en: 'PLANS FLOW · 3 OF 4',
+      hi: 'प्लान गाइड · 3 / 4',
     },
+    title: {
+      en: 'STEP 4: Complete the 3 steps one by one',
+      hi: 'कदम 4: एक-एक करके तीनों आसान काम पूरे करें',
+    },
+    desc: {
+      en: 'Tap each step as you finish it: prepare in 2 mins, try in class for 10 mins, and note what worked (+5 ⭐ each).',
+      hi: 'एक के बाद एक तीनों कदम दबाएं—2 मिनट की तैयारी, कक्षा में 10 मिनट का प्रयोग और अनुभव (+5 ⭐ हर कदम पर)।',
+    },
+    cta: { en: 'Got it', hi: 'समझ गया' },
+  },
+  {
+    id: 'tour_solve_btn',
+    step: 5,
+    section: 1,
+    stage: 'plan_levels',
+    targetSelector: '[data-tour-target="tour-solve-btn"]',
+    sectionLabel: {
+      en: 'PLANS FLOW · 4 OF 4',
+      hi: 'प्लान गाइड · 4 / 4',
+    },
+    title: {
+      en: 'STEP 5: Complete the full Plan & share your win',
+      hi: 'कदम 5: पूरा प्लान समाप्त करें और अपनी जीत साझा करें',
+    },
+    desc: {
+      en: 'Tap “I solved this! (+50 ⭐)” after each level until Level 4 is done, then share your certificate win on WhatsApp or in Speak.',
+      hi: 'हर लेवल के बाद “मैंने यह हल कर दिखाया! (+50 ⭐)” दबाएं। लेवल 4 पूरा होने पर WhatsApp या बोलें टैब पर साझा करें।',
+    },
+    cta: { en: 'Next: Speak →', hi: 'आगे: बोलें →' },
+  },
+  {
+    id: 'tour_speak_mode',
+    step: 6,
+    section: 2,
+    stage: 'speak',
+    targetSelector: '[data-tour-target="tour-speak-mode"]',
+    sectionLabel: {
+      en: 'SPEAK FLOW · 1 OF 3',
+      hi: 'बोलें गाइड · 1 / 3',
+    },
+    title: {
+      en: 'STEP 6: Pick “Need Help” or “I solved this!”',
+      hi: 'कदम 6: “मदद” या “मैंने हल किया!” चुनें',
+    },
+    desc: {
+      en: 'Switch between asking for classroom ideas or sharing what worked for you, then tap the matching Plan topic just below.',
+      hi: 'सवाल पूछने के लिए “मदद” या अपना तरीका बताने के लिए “मैंने हल किया!” चुनें, फिर नीचे संबंधित प्लान चुनें।',
+    },
+    cta: { en: 'Got it', hi: 'समझ गया' },
+  },
+  {
+    id: 'tour_speak_starters',
+    step: 7,
+    section: 2,
+    stage: 'speak',
+    targetSelector: '[data-tour-target="tour-speak-starters"]',
+    sectionLabel: {
+      en: 'SPEAK FLOW · 2 OF 3',
+      hi: 'बोलें गाइड · 2 / 3',
+    },
+    title: {
+      en: 'STEP 7: Tap a Quick Starter or review your text',
+      hi: 'कदम 7: झटपट शुरू करें या अपना संदेश पढ़ें',
+    },
+    desc: {
+      en: 'Tap any quick starter chip to fill the message box in one tap, or edit and listen back right inside the box below.',
+      hi: 'नीचे दिए किसी भी सुझाव को दबाकर 1 सेकंड में लिखना शुरू करें या अपनी बात बदलें व सुनें।',
+    },
+    cta: { en: 'Got it', hi: 'समझ गया' },
+  },
+  {
+    id: 'tour_speak_mic_send',
+    step: 8,
+    section: 2,
+    stage: 'speak',
+    targetSelector: '[data-tour-target="tour-speak-composer-actions"]',
+    sectionLabel: {
+      en: 'SPEAK FLOW · 3 OF 3',
+      hi: 'बोलें गाइड · 3 / 3',
+    },
+    title: {
+      en: 'STEP 8: Tap thumb Mic to Speak & Send (+25 ⭐)',
+      hi: 'कदम 8: अंगूठे से माइक दबाकर बोलें और भेजें (+25 ⭐)',
+    },
+    desc: {
+      en: 'Tap “Speak” with your thumb to record your voice, then tap “Send (+25 ⭐)” to post in Stories and share on WhatsApp.',
+      hi: 'अंगूठे से “बोलें” माइक दबाकर रिकॉर्ड करें और “भेजें (+25 ⭐)” दबाकर कहानियों व WhatsApp पर साझा करें।',
+    },
+    cta: { en: 'Next: Wins →', hi: 'आगे: जीत →' },
+  },
+  {
+    id: 'tour_wins_rank',
+    step: 9,
+    section: 3,
+    stage: 'wins',
+    targetSelector: '[data-tour-target="tour-wins-card"]',
+    sectionLabel: {
+      en: 'WINS & RANK · FINAL',
+      hi: 'जीत और रैंक · अंतिम कदम',
+    },
+    title: {
+      en: 'STEP 9: Check your XP Level & Leaderboard rank',
+      hi: 'कदम 9: अपना XP स्तर और लीडरबोर्ड रैंक देखें',
+    },
+    desc: {
+      en: 'Track your XP progress, see your rank across School, Block, and District, and applaud peer teachers’ stories.',
+      hi: 'अपना XP स्तर, स्कूल-ब्लॉक-ज़िले में रैंक देखें और अन्य शिक्षकों की कहानियों का उत्साह बढ़ाएं।',
+    },
+    cta: { en: 'Got it, start!', hi: 'शुरू करें!' },
   },
 ];
 
-function StepVisualPreview({ step, lang }: { step: 1 | 2 | 3; lang: Lang }) {
-  if (step === 1) {
-    return (
-      <div className="rounded-2xl bg-[#F8F7FC] border border-[#DDD6FE] p-3 space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-extrabold text-[#6D28D9]">
-            {lang === 'hi' ? 'प्लान → 4 लेवल रास्ता' : 'Plan → 4-Level Path'}
-          </span>
-          <span className="text-[11px] font-black text-[#16A34A]">+50 XP</span>
-        </div>
-        <div className="flex items-center justify-between gap-1.5">
-          {[1, 2, 3, 4].map((lvl) => (
-            <div
-              key={lvl}
-              className={`flex-1 h-9 rounded-xl flex items-center justify-center text-xs font-extrabold border ${
-                lvl === 1
-                  ? 'bg-[#16A34A] border-[#BBF7D0] text-white'
-                  : lvl === 2
-                  ? 'bg-[#7C3AED] border-[#DDD6FE] text-white'
-                  : 'bg-white border-[#E6E3F3] text-[#64748B]'
-              }`}
-            >
-              {lvl === 1 ? <Check className="w-4 h-4 stroke-[3]" /> : `L${lvl}`}
-            </div>
-          ))}
-        </div>
-        <div className="h-8 rounded-xl bg-[#7C3AED] text-white text-xs font-extrabold flex items-center justify-center gap-1">
-          <Check className="w-3.5 h-3.5 stroke-[3]" />
-          <span>{lang === 'hi' ? 'मैंने हल किया! (+50 ⭐)' : 'I solved this! (+50 ⭐)'}</span>
-        </div>
-      </div>
-    );
-  }
-
-  if (step === 2) {
-    return (
-      <div className="rounded-2xl bg-[#F8F7FC] border border-[#DDD6FE] p-3 space-y-2">
-        <div className="grid grid-cols-2 gap-1.5">
-          <span className="h-7 rounded-lg bg-white border border-[#E6E3F3] text-[#6D28D9] text-[11px] font-extrabold flex items-center justify-center">
-            {lang === 'hi' ? 'मदद / बात' : 'Need Help'}
-          </span>
-          <span className="h-7 rounded-lg bg-[#16A34A] text-white text-[11px] font-extrabold flex items-center justify-center">
-            {lang === 'hi' ? 'मैंने हल किया!' : 'I solved this!'}
-          </span>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="w-10 h-10 rounded-xl bg-[#7C3AED] text-white flex items-center justify-center shrink-0">
-            <Mic className="w-5 h-5" />
-          </span>
-          <span className="flex-1 h-10 rounded-xl bg-white border border-[#DDD6FE] px-3 text-[11px] font-bold text-[#5B5775] flex items-center">
-            {lang === 'hi' ? 'माइक दबाकर बोलें…' : 'Tap mic & speak…'}
-          </span>
-          <span className="h-10 px-3 rounded-xl bg-[#16A34A] text-white text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0">
-            <Send className="w-3.5 h-3.5" />
-            <span>{lang === 'hi' ? 'भेजें' : 'Send'}</span>
-          </span>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="rounded-2xl bg-[#F8F7FC] border border-[#DDD6FE] p-3 space-y-2">
-      <div className="grid grid-cols-3 gap-1.5 text-center">
-        <span className="h-7 rounded-lg bg-[#7C3AED] text-white text-[11px] font-extrabold flex items-center justify-center">
-          {lang === 'hi' ? 'स्कूल' : 'School'}
-        </span>
-        <span className="h-7 rounded-lg bg-white border border-[#E6E3F3] text-[#4B4766] text-[11px] font-bold flex items-center justify-center">
-          {lang === 'hi' ? 'ब्लॉक' : 'Block'}
-        </span>
-        <span className="h-7 rounded-lg bg-white border border-[#E6E3F3] text-[#4B4766] text-[11px] font-bold flex items-center justify-center">
-          {lang === 'hi' ? 'ज़िला' : 'District'}
-        </span>
-      </div>
-      <div className="rounded-xl bg-[#F3EEFF] border border-[#DDD6FE] px-3 py-2 flex items-center justify-between text-xs font-extrabold">
-        <span className="inline-flex items-center gap-1.5 text-[#1E1B4B]">
-          <Trophy className="w-4 h-4 text-[#D97706]" />
-          <span>{lang === 'hi' ? '#1 आप (मेरा स्कूल)' : '#1 You (My School)'}</span>
-        </span>
-        <span className="text-[#7C3AED] tabular-nums">⭐ XP</span>
-      </div>
-    </div>
-  );
+interface SpotRect {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+  viewportW: number;
+  viewportH: number;
 }
 
 export function FirstRunWalkthrough({
   lang,
   onChangeLang,
+  onNavigateStage,
   onClose,
   previewMode = false,
 }: {
   lang: Lang;
   onChangeLang: (next: Lang) => void;
+  onNavigateStage?: (stage: TourStage) => void;
   onClose: () => void;
   previewMode?: boolean;
 }) {
   const [stepIdx, setStepIdx] = useState(0);
+  const [spot, setSpot] = useState<SpotRect | null>(null);
+  const [cardHeight, setCardHeight] = useState<number>(245);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const scrolledStepRef = useRef<string | null>(null);
   const current = WALKTHROUGH_STEPS[stepIdx];
 
   useEffect(() => {
     if (previewMode) return;
-    logEvent('walkthrough_step_viewed', { step_number: current.step }, lang);
-  }, [current.step, lang, previewMode]);
+    onNavigateStage?.(current.stage);
+  }, [current.stage, onNavigateStage, previewMode]);
+
+  useEffect(() => {
+    if (previewMode) return;
+    logEvent(
+      'walkthrough_step_viewed',
+      { step_number: current.section, screen: current.id },
+      lang
+    );
+  }, [current.id, current.section, lang, previewMode]);
+
+  useLayoutEffect(() => {
+    let settleTimer: number | undefined;
+    let rafId = 0;
+
+    const measure = () => {
+      if (previewMode) {
+        setSpot({
+          top: 4,
+          left: 294,
+          width: 88,
+          height: 42,
+          viewportW: 390,
+          viewportH: 693,
+        });
+        return;
+      }
+
+      const target = document.querySelector(current.targetSelector) as HTMLElement | null;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      if (!target) {
+        setSpot(null);
+        return;
+      }
+
+      if (scrolledStepRef.current !== current.id) {
+        scrolledStepRef.current = current.id;
+        target.scrollIntoView({ behavior: 'auto', block: 'center' });
+      }
+
+      const rect = target.getBoundingClientRect();
+      const pad = 6;
+      setSpot({
+        top: Math.max(4, rect.top - pad),
+        left: Math.max(4, rect.left - pad),
+        width: Math.min(vw - 8, rect.width + pad * 2),
+        height: Math.min(vh - 8, rect.height + pad * 2),
+        viewportW: vw,
+        viewportH: vh,
+      });
+
+      if (cardRef.current) {
+        setCardHeight(cardRef.current.offsetHeight);
+      }
+    };
+
+    rafId = requestAnimationFrame(measure);
+    if (!previewMode) {
+      settleTimer = window.setTimeout(() => {
+        rafId = requestAnimationFrame(measure);
+      }, 70);
+      window.addEventListener('resize', measure);
+      window.addEventListener('scroll', measure, true);
+    }
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (settleTimer !== undefined) window.clearTimeout(settleTimer);
+      if (!previewMode) {
+        window.removeEventListener('resize', measure);
+        window.removeEventListener('scroll', measure, true);
+      }
+    };
+  }, [current.id, current.stage, current.targetSelector, previewMode]);
+
+  useLayoutEffect(() => {
+    if (cardRef.current) {
+      setCardHeight(cardRef.current.offsetHeight);
+    }
+  }, [stepIdx, lang]);
 
   const handleReadStep = () => {
     const text = `${current.title[lang]}. ${current.desc[lang]}`;
-    logEvent('readaloud_tapped', { screen: `walkthrough_step_${current.step}` }, lang);
+    logEvent('readaloud_tapped', { screen: current.id }, lang);
     speakText(text, lang);
   };
 
   const handleSkip = () => {
-    logEvent('walkthrough_skipped', { step_number: current.step }, lang);
+    logEvent(
+      'walkthrough_skipped',
+      { step_number: current.section, screen: current.id },
+      lang
+    );
     onClose();
   };
 
@@ -233,140 +380,238 @@ export function FirstRunWalkthrough({
     }
   };
 
+  // Compute floating popover placement anchored cleanly inside the viewport
+  const vw = spot?.viewportW ?? (typeof window !== 'undefined' ? window.innerWidth : 390);
+  const vh = spot?.viewportH ?? (typeof window !== 'undefined' ? window.innerHeight : 693);
+  const cardWidth = Math.min(346, vw - 24);
+  const estCardH = Math.max(210, cardHeight);
+
+  let cardLeft = Math.round((vw - cardWidth) / 2);
+  let placeAbove = false;
+  let cardTop: number | undefined;
+  let cardBottom: number | undefined;
+  let arrowOffset = Math.round(cardWidth / 2);
+  let showArrow = Boolean(spot);
+
+  if (spot) {
+    const targetCenterX = spot.left + spot.width / 2;
+    cardLeft = Math.max(12, Math.min(vw - cardWidth - 12, Math.round(targetCenterX - cardWidth / 2)));
+    arrowOffset = Math.max(24, Math.min(cardWidth - 24, Math.round(targetCenterX - cardLeft)));
+
+    const spaceBelow = vh - (spot.top + spot.height);
+    const spaceAbove = spot.top;
+
+    if (spaceBelow >= estCardH + 18) {
+      placeAbove = false;
+      cardTop = Math.round(spot.top + spot.height + 12);
+    } else if (spaceAbove >= estCardH + 18) {
+      placeAbove = true;
+      cardBottom = Math.round(vh - spot.top + 12);
+    } else if (spaceBelow >= spaceAbove) {
+      placeAbove = false;
+      const desiredTop = Math.round(spot.top + spot.height + 12);
+      const maxTop = Math.max(12, vh - estCardH - 12);
+      cardTop = Math.min(desiredTop, maxTop);
+      showArrow = desiredTop <= maxTop + 8;
+    } else {
+      placeAbove = true;
+      const desiredBottom = Math.round(vh - spot.top + 12);
+      const maxBottom = Math.max(12, vh - estCardH - 12);
+      cardBottom = Math.min(desiredBottom, maxBottom);
+      showArrow = desiredBottom <= maxBottom + 8;
+    }
+  } else {
+    cardTop = Math.max(24, Math.round(vh * 0.25));
+  }
+
+  const progressPct = Math.round(((stepIdx + 1) / WALKTHROUGH_STEPS.length) * 100);
+
   return (
     <div
-      className={`${previewMode ? 'absolute' : 'fixed'} inset-0 z-50 bg-[#1E1B4B]/70 flex flex-col justify-end sm:justify-center items-center p-4`}
+      ref={rootRef}
+      className={`${previewMode ? 'absolute' : 'fixed'} inset-0 z-50 overflow-hidden`}
       role={previewMode ? undefined : 'dialog'}
       aria-modal={previewMode ? undefined : true}
       aria-label={lang === 'hi' ? 'साथी गाइड' : 'Saathi quick guide'}
     >
-      {/* Step Dots */}
-      <div className="mb-3 flex items-center gap-2 text-xs font-bold text-white/95">
-        {WALKTHROUGH_STEPS.map((s, i) => (
-          <button
-            key={s.step}
-            type="button"
-            onClick={() => setStepIdx(i)}
-            aria-label={`Step ${s.step}`}
-            className={`h-2.5 rounded-full transition-all ${
-              i === stepIdx ? 'w-8 bg-[#F97316]' : 'w-2.5 bg-white/45'
+      {/* Dimmed spotlight overlay */}
+      {spot ? (
+        <div
+          aria-hidden="true"
+          style={{
+            top: spot.top,
+            left: spot.left,
+            width: spot.width,
+            height: spot.height,
+            boxShadow: '0 0 0 9999px rgba(22, 19, 58, 0.64)',
+          }}
+          className="absolute rounded-2xl ring-2 ring-white shadow-lg pointer-events-none transition-all duration-200"
+        />
+      ) : (
+        <div className="absolute inset-0 bg-[#16133A]/65 pointer-events-none" />
+      )}
+
+      {/* Floating Coachmark Card */}
+      <div
+        ref={cardRef}
+        style={{
+          width: cardWidth,
+          left: cardLeft,
+          top: cardTop,
+          bottom: cardBottom,
+        }}
+        className="absolute bg-white rounded-2xl shadow-2xl border border-[#E6E3F3] overflow-visible animate-sheet-up"
+      >
+        {/* Pointer Arrow pointing directly to the spotlighted element */}
+        {showArrow ? (
+          <span
+            aria-hidden="true"
+            style={{ left: arrowOffset - 7 }}
+            className={`absolute w-3.5 h-3.5 bg-white rotate-45 ${
+              placeAbove
+                ? '-bottom-1.5 border-r border-b border-[#E6E3F3]'
+                : '-top-1.5 border-l border-t border-[#E6E3F3]'
             }`}
           />
-        ))}
-      </div>
+        ) : null}
 
-      <div className="w-full max-w-md bg-white rounded-3xl p-5 shadow-2xl border border-[#E6E3F3] animate-sheet-up">
-        {/* Top Row: Language Switch + Skip */}
-        <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#F1EEF9]">
+        {/* Top Progress Strip */}
+        <div className="h-1.5 w-full bg-[#EDE9FE] rounded-t-2xl overflow-hidden">
           <div
-            role="group"
-            aria-label="Choose language"
-            className="inline-flex items-center p-1 rounded-xl bg-[#F3EEFF] border border-[#DDD6FE]"
-          >
-            <Globe className="w-4 h-4 text-[#7C3AED] ml-1.5 mr-1 shrink-0" />
+            className="h-full bg-[#7C3AED] transition-all duration-300"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+
+        <div className="p-4">
+          {/* Top Utility Row: Language Switcher + Listen + Close (×) */}
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <div className="flex items-center gap-1.5">
+              <div
+                role="group"
+                aria-label="Choose language"
+                className="inline-flex items-center p-0.5 rounded-lg bg-[#F3EEFF] border border-[#DDD6FE]"
+              >
+                <Globe className="w-3.5 h-3.5 text-[#7C3AED] ml-1 mr-0.5 shrink-0" />
+                <button
+                  type="button"
+                  onClick={() => onChangeLang('en')}
+                  className={`min-h-[28px] px-2 rounded-md text-[11px] font-extrabold transition-colors ${
+                    lang === 'en'
+                      ? 'bg-[#7C3AED] text-white'
+                      : 'text-[#4B4766] hover:text-[#1E1B4B]'
+                  }`}
+                >
+                  EN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeLang('hi')}
+                  className={`min-h-[28px] px-2 rounded-md text-[11px] font-extrabold transition-colors ${
+                    lang === 'hi'
+                      ? 'bg-[#7C3AED] text-white'
+                      : 'text-[#4B4766] hover:text-[#1E1B4B]'
+                  }`}
+                >
+                  हिन्दी
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleReadStep}
+                aria-label={lang === 'hi' ? 'सुनें' : 'Listen'}
+                className="min-h-[30px] px-2 inline-flex items-center gap-1 rounded-lg bg-[#F8F7FC] border border-[#E6E3F3] text-[#6D28D9] font-bold text-[11px]"
+              >
+                <Volume2 className="w-3.5 h-3.5" />
+                <span>{lang === 'hi' ? 'सुनें' : 'Listen'}</span>
+              </button>
+            </div>
+
             <button
               type="button"
-              onClick={() => onChangeLang('en')}
-              className={`min-h-[36px] px-2.5 rounded-lg text-xs font-extrabold transition-colors ${
-                lang === 'en'
-                  ? 'bg-[#7C3AED] text-white shadow-xs'
-                  : 'text-[#4B4766] hover:text-[#1E1B4B]'
-              }`}
+              onClick={handleSkip}
+              aria-label={lang === 'hi' ? 'गाइड बंद करें' : 'Close guide'}
+              className="min-h-[32px] min-w-[32px] -mr-1 rounded-lg inline-flex items-center justify-center text-[#5B5775] hover:bg-[#F8F7FC]"
             >
-              English
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeLang('hi')}
-              className={`min-h-[36px] px-2.5 rounded-lg text-xs font-extrabold transition-colors ${
-                lang === 'hi'
-                  ? 'bg-[#7C3AED] text-white shadow-xs'
-                  : 'text-[#4B4766] hover:text-[#1E1B4B]'
-              }`}
-            >
-              हिन्दी
+              <X className="w-4 h-4" />
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={handleSkip}
-            className="min-h-[44px] px-3 inline-flex items-center gap-1 rounded-xl text-[#5B5775] hover:bg-[#F8F7FC] text-xs font-bold"
-          >
-            <span>{lang === 'hi' ? 'छोड़ें' : 'Skip'}</span>
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+          {/* Section label */}
+          <p className="text-[10px] font-extrabold tracking-wider uppercase text-[#7C3AED]">
+            {current.sectionLabel[lang]}
+          </p>
 
-        {/* Step Pill + Listen Button */}
-        <div className="flex items-center justify-between gap-2 mt-3.5">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F8F7FC] border border-[#E6E3F3] text-[11px] font-extrabold text-[#6D28D9]">
-            <span>{lang === 'hi' ? `कदम ${current.step}/3` : `Step ${current.step} of 3`}</span>
-            <span aria-hidden="true">·</span>
-            <span>{current.tabHint[lang]}</span>
-          </span>
+          {/* Step Heading + Concise Explanation */}
+          <h2 className="mt-0.5 text-sm sm:text-base font-extrabold text-[#1E1B4B] leading-snug">
+            {current.title[lang]}
+          </h2>
+          <p className="mt-1 text-xs sm:text-sm text-[#4B4766] leading-relaxed">
+            {current.desc[lang]}
+          </p>
 
-          <button
-            type="button"
-            onClick={handleReadStep}
-            className="min-h-[44px] px-3 inline-flex items-center gap-1.5 rounded-xl bg-[#F3EEFF] text-[#6D28D9] font-extrabold text-xs active:scale-95"
-          >
-            <Volume2 className="w-4 h-4" />
-            <span>{lang === 'hi' ? 'सुनें' : 'Listen'}</span>
-          </button>
-        </div>
-
-        {/* Main Guide Content */}
-        <div className="flex items-start gap-3 my-3.5">
-          <div className="w-12 h-12 rounded-2xl bg-[#F3EEFF] border border-[#DDD6FE] flex items-center justify-center text-2xl shrink-0">
-            {current.emoji}
-          </div>
-          <div className="min-w-0">
-            <h2 className="text-lg font-extrabold text-[#1E1B4B] leading-snug">
-              {current.title[lang]}
-            </h2>
-            <p className="mt-1 text-xs sm:text-sm text-[#4B4766] leading-relaxed">
-              {current.desc[lang]}
-            </p>
-          </div>
-        </div>
-
-        {/* Visual Mini-Preview Card for instant comprehension */}
-        <StepVisualPreview step={current.step} lang={lang} />
-
-        <p className="mt-2.5 text-[11px] font-bold text-[#6D28D9] text-center">
-          💡 {current.tip[lang]}
-        </p>
-
-        {/* Thumb-Friendly Bottom Controls */}
-        <div className="mt-3.5 flex items-center gap-2">
-          {stepIdx > 0 ? (
-            <button
-              type="button"
-              onClick={() => setStepIdx((s) => Math.max(0, s - 1))}
-              className="min-h-[52px] px-4 rounded-2xl bg-[#F8F7FC] border border-[#E6E3F3] text-[#1E1B4B] font-bold text-sm inline-flex items-center justify-center gap-1 active:scale-95"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span>{lang === 'hi' ? 'पीछे' : 'Back'}</span>
-            </button>
+          {/* Prominent Bilingual Picker right on Step 1 */}
+          {current.id === 'tour_lang_switch' ? (
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => onChangeLang('en')}
+                className={`min-h-[44px] px-3 rounded-xl border text-xs sm:text-sm font-extrabold transition-all ${
+                  lang === 'en'
+                    ? 'bg-[#7C3AED] border-[#7C3AED] text-white shadow-xs'
+                    : 'bg-[#F8F7FC] border-[#DDD6FE] text-[#1E1B4B] hover:bg-[#F3EEFF]'
+                }`}
+              >
+                English {lang === 'en' ? '✓' : ''}
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeLang('hi')}
+                className={`min-h-[44px] px-3 rounded-xl border text-xs sm:text-sm font-extrabold transition-all ${
+                  lang === 'hi'
+                    ? 'bg-[#7C3AED] border-[#7C3AED] text-white shadow-xs'
+                    : 'bg-[#F8F7FC] border-[#DDD6FE] text-[#1E1B4B] hover:bg-[#F3EEFF]'
+                }`}
+              >
+                हिन्दी {lang === 'hi' ? '✓' : ''}
+              </button>
+            </div>
           ) : null}
 
-          <button
-            type="button"
-            onClick={handleNext}
-            className="flex-1 min-h-[52px] rounded-2xl bg-[#7C3AED] hover:bg-[#6D28D9] text-white font-extrabold text-base inline-flex items-center justify-center gap-2 transition-transform active:scale-[0.98] shadow-md"
-          >
-            <span>
-              {stepIdx < WALKTHROUGH_STEPS.length - 1
-                ? lang === 'hi'
-                  ? 'आगे बढ़ें'
-                  : 'Next'
-                : lang === 'hi'
-                ? 'चलिए शुरू करें'
-                : 'Start solving'}
-            </span>
-            <ArrowRight className="w-5 h-5" />
-          </button>
+          {/* Bottom Row: Step dots + Back + Primary CTA */}
+          <div className="mt-3.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1 min-w-0">
+              {WALKTHROUGH_STEPS.map((s, i) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setStepIdx(i)}
+                  aria-label={`Step ${s.step}`}
+                  className={`h-2 rounded-full transition-all ${
+                    i === stepIdx ? 'w-4 bg-[#7C3AED]' : 'w-1.5 bg-[#DDD6FE]'
+                  }`}
+                />
+              ))}
+              {stepIdx > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setStepIdx((s) => Math.max(0, s - 1))}
+                  className="ml-1.5 text-xs font-bold text-[#5B5775] hover:text-[#1E1B4B] whitespace-nowrap"
+                >
+                  {lang === 'hi' ? 'पीछे' : 'Back'}
+                </button>
+              ) : null}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleNext}
+              className="min-h-[40px] px-3.5 rounded-xl bg-[#7C3AED] hover:bg-[#6D28D9] text-white font-extrabold text-xs sm:text-sm shadow-sm transition-transform active:scale-95 whitespace-nowrap shrink-0"
+            >
+              {current.cta[lang]}
+            </button>
+          </div>
         </div>
       </div>
     </div>
